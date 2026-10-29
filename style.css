@@ -553,17 +553,35 @@
 .board-panel,.side-card{background:linear-gradient(145deg,rgba(215,245,255,.1),rgba(31,40,58,.46) 30%,rgba(13,17,29,.52));border:1px solid rgba(116,229,255,.48);backdrop-filter:blur(4px) saturate(135%);-webkit-backdrop-filter:blur(4px) saturate(135%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 24px rgba(58,218,255,.06),0 0 8px rgba(45,218,255,.25),0 0 24px rgba(45,218,255,.11),0 18px 48px rgba(0,0,0,.3)}
 .players-card{border-color:rgba(75,227,255,.52)}
 .chat-card{border-color:rgba(236,98,255,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 24px rgba(232,90,255,.055),0 0 8px rgba(230,76,255,.24),0 0 24px rgba(230,76,255,.1),0 18px 48px rgba(0,0,0,.3)}
-body{background-color:#080d1d;background-image:url("assets/neon-game-background-4k.png");background-repeat:no-repeat;background-position:center center;background-size:cover;background-attachment:fixed}
+body{background-color:#080d1d;background-image:url("assets/dark-starry-sky-stars.jpg");background-repeat:no-repeat;background-position:center center;background-size:cover;background-attachment:fixed}
 .ambient{display:none}
 @media(max-width:700px){body{background-attachment:scroll}}
-.neon-network{position:fixed;inset:0;z-index:0;width:100vw;height:100vh;pointer-events:none;opacity:.8}
-.neon-network .circuit path{fill:none;stroke:#00c8f4;stroke-width:1.15;stroke-opacity:.28;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-.neon-network .circuit.magenta path{stroke:#cf35ed;stroke-opacity:.25}
-.neon-network .circuit path.pulse{stroke-opacity:.82;stroke-width:1.45;stroke-dasharray:25 190;animation:neonLineFlow 12s linear infinite;filter:drop-shadow(0 0 3px #17dfff)}
+.neon-network{position:fixed;inset:0;z-index:0;width:100vw;height:100vh;pointer-events:none;opacity:.58}
+.neon-network .circuit path{fill:none;stroke:#00c8f4;stroke-width:1.15;stroke-opacity:.21;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.neon-network .circuit.magenta path{stroke:#cf35ed;stroke-opacity:.18}
+.neon-network .circuit path.pulse{stroke-opacity:.68;stroke-width:1.35;stroke-dasharray:25 190;animation:neonLineFlow 12s linear infinite;filter:drop-shadow(0 0 3px #17dfff)}
 .neon-network .circuit.cyan path.pulse{stroke:#17dfff}
 .neon-network .circuit.magenta path.pulse{stroke:#f255ff;filter:drop-shadow(0 0 3px #f255ff)}
-.neon-network .particle{fill:#45eaff;opacity:.42;transform-box:fill-box;transform-origin:center;animation:neonParticleDrift 4.2s ease-in-out infinite}
+.neon-network .particle{fill:#45eaff;opacity:.32;transform-box:fill-box;transform-origin:center;animation:neonParticleDrift 4.2s ease-in-out infinite}
 .neon-network .magenta-dot{fill:#ef55ff}
 @keyframes neonLineFlow{to{stroke-dashoffset:-215}}
-@keyframes neonParticleDrift{0%,100%{opacity:.18;transform:translateY(0) scale(.72)}50%{opacity:.92;transform:translateY(-7px) scale(1.18)}}
+@keyframes neonParticleDrift{0%,100%{opacity:.14;transform:translateY(0) scale(.78)}50%{opacity:.78;transform:translateY(-6px) scale(1.12)}}
 @media(prefers-reduced-motion:reduce){.neon-network .circuit path.pulse,.neon-network .particle{animation:none}}
+
+/* Spielfeld-Kopfzeile im Glasfenster statt im separaten Seitenkopf. */
+.in-game .topbar{display:none}
+.in-game .game-view{padding:8px clamp(14px,2.2vw,38px)}
+.in-game .game-layout{height:calc(100dvh - 16px);min-height:0}
+.in-game .board-panel{height:100%;min-height:0;padding:68px 12px 12px;position:relative}
+.in-game .board{height:calc(100% - 128px);min-height:0}
+.in-game .game-toolbar{position:absolute;z-index:9;top:10px;left:0;right:12px;height:48px;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.in-game .game-toolbar>*{pointer-events:auto}
+.in-game .game-toolbar .game-brand{width:42px;height:42px;gap:0}
+.in-game .game-toolbar .brand-mark{width:42px;height:42px;flex:0 0 42px}
+.in-game .alphabet-letters{top:68px;bottom:12px}
+@media(max-width:790px){.in-game .game-view{padding:6px 10px}.in-game .game-layout{height:calc(100dvh - 12px)}.in-game .board-panel{padding:62px 8px 8px}.in-game .board{height:calc(100% - 120px)}}
+@media(max-width:520px){.in-game .game-view{padding:5px 8px}.in-game .game-layout{height:calc(100dvh - 10px)}.in-game .board-panel{padding:58px 5px 5px}.in-game .board{height:calc(100% - 112px)}.in-game .game-toolbar{top:7px;right:5px;height:44px}.in-game .game-toolbar .game-brand,.in-game .game-toolbar .brand-mark{width:38px;height:38px;flex-basis:38px}.in-game .alphabet-letters{top:61px;bottom:8px}}
+@media(min-width:791px){.in-game .game-view{padding-inline:8px}.in-game .game-layout{grid-template-columns:minmax(0,1fr) clamp(310px,22vw,350px);column-gap:12px}}
+@media(min-width:1600px){.in-game .game-layout{grid-template-columns:minmax(0,1fr) clamp(330px,18vw,370px)}}
+@media(min-width:791px) and (max-width:1199px){.in-game .game-view{padding-inline:6px}.in-game .game-layout{grid-template-columns:minmax(0,1fr) 275px;column-gap:10px}}
+@media(max-width:790px){.in-game .game-view{padding-inline:8px}.in-game .game-layout{grid-template-columns:1fr}}

@@ -98,14 +98,17 @@ function updateAvatarPreview() {
 }
 $("playerName").addEventListener("input", updateAvatarPreview);
 $("avatarPick").onclick = () => $("avatarFile").click();
-$("brandHome").onclick = async (event) => {
+async function leaveGameFromLogo(event) {
   if ($("game").classList.contains("hidden")) return;
   event.preventDefault();
   try { await request("leave", { code, playerId }); } catch { }
   sessionStorage.removeItem("bomb-player");
   code = ""; playerId = ""; stateRevision = -1;
+  document.body.classList.remove("in-game");
   location.assign("/");
-};
+}
+$("brandHome").onclick = leaveGameFromLogo;
+$("gameBrandHome").onclick = leaveGameFromLogo;
 window.addEventListener("pagehide", () => {
   if (!code || !playerId) return;
   const payload = new Blob([JSON.stringify({ code, playerId })], { type: "application/json" });
@@ -170,6 +173,7 @@ $("enterButton").onclick = async () => {
     loadAlphabetProgress();
     sessionStorage.setItem("bomb-player", JSON.stringify({ code, playerId, name }));
     $("setup").classList.add("hidden"); $("game").classList.remove("hidden"); $("topActions").classList.remove("hidden"); $("shownCode").textContent = code;
+    document.body.classList.add("in-game");
     poll();
   } catch (error) {
     if (!error.message.toLocaleLowerCase("de").startsWith("raum nicht gefunden")) $("setupError").textContent = error.message;
