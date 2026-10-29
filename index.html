@@ -6,10 +6,28 @@
   <meta name="theme-color" content="#11131b">
   <title>Bombenspiel</title>
   <link rel="icon" type="image/png" href="assets/wordfuse-logo-transparent.png">
-  <link rel="stylesheet" href="style.css?v=ui-81">
+  <link rel="stylesheet" href="style.css?v=ui-85">
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <svg class="neon-network" viewBox="0 0 1672 941" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g class="circuit cyan">
+      <path d="M0 0h58l46 46v42H54v59l-31 31v43H0M0 322h17l38 38v62l-27 28v122l82 81v54l-57 57v55L0 817M0 914h30l23-23v-44l57-57v-46"/>
+      <path d="M1672 468h-28l-33 34v62l-37 39v70l53 53v51l-56 56h-37l-45 45h-39M1672 741h-43v-59l-31-31v-42l-51-51v-61l-35-35"/>
+      <path class="pulse" d="M0 0h58l46 46v42H54v59l-31 31v43H0M0 322h17l38 38v62l-27 28v122l82 81v54l-57 57v55L0 817M0 914h30l23-23v-44l57-57v-46"/>
+      <path class="pulse" style="animation-delay:-4.2s" d="M1672 468h-28l-33 34v62l-37 39v70l53 53v51l-56 56h-37l-45 45h-39M1672 741h-43v-59l-31-31v-42l-51-51v-61l-35-35"/>
+    </g>
+    <g class="circuit magenta">
+      <path d="M1672 92h-30l-25 25v132l-62 62v41h-42M0 736h30l23-23v-41l55-55v-48l-42-42v-52l-45-45H0M1463 0h42l53 52h46l68 68"/>
+      <path class="pulse" style="animation-delay:-2.5s" d="M1672 92h-30l-25 25v132l-62 62v41h-42M0 736h30l23-23v-41l55-55v-48l-42-42v-52l-45-45H0M1463 0h42l53 52h46l68 68"/>
+    </g>
+    <g class="particles">
+      <circle class="particle" cx="53" cy="88" r="2"/><circle class="particle" cx="18" cy="576" r="2.2" style="animation-delay:-1.4s"/><circle class="particle" cx="109" cy="146" r="1.6" style="animation-delay:-2.6s"/><circle class="particle" cx="236" cy="85" r="1.5" style="animation-delay:-.8s"/><circle class="particle" cx="301" cy="16" r="2" style="animation-delay:-3.1s"/>
+      <circle class="particle magenta-dot" cx="52" cy="784" r="2.2" style="animation-delay:-2.2s"/><circle class="particle magenta-dot" cx="203" cy="706" r="1.6" style="animation-delay:-.5s"/><circle class="particle magenta-dot" cx="274" cy="824" r="1.8" style="animation-delay:-3.4s"/>
+      <circle class="particle" cx="1644" cy="134" r="2" style="animation-delay:-1.9s"/><circle class="particle" cx="1627" cy="684" r="2.2" style="animation-delay:-.9s"/><circle class="particle" cx="1532" cy="891" r="2" style="animation-delay:-3.8s"/><circle class="particle" cx="1606" cy="514" r="1.7" style="animation-delay:-2.8s"/>
+      <circle class="particle magenta-dot" cx="1490" cy="205" r="1.7" style="animation-delay:-1.2s"/><circle class="particle magenta-dot" cx="1555" cy="321" r="2.1" style="animation-delay:-3s"/><circle class="particle magenta-dot" cx="1637" cy="770" r="1.5" style="animation-delay:-.3s"/>
+    </g>
+  </svg>
   <main class="shell">
     <header class="topbar"><a class="brand" id="brandHome" href="/" aria-label="Startseite"><img class="brand-mark" src="assets/wordfuse-logo-transparent.png" alt="WordFuse Logo"></a><div id="topActions" class="game-actions hidden"><button id="startButton" class="start-button hidden">Runde starten</button><button class="room-share" id="copyCode">RAUMCODE <strong id="shownCode"></strong></button></div></header>
     <section id="setup" class="setup-view">
