@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import random
+import re
+import secrets
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent
+WORDS = {line.strip().casefold() for line in (ROOT / "data/german_words.txt").open(encoding="utf-8") if line.strip()}
+SYLLABLES = [line.strip() for line in (ROOT / "data/syllables23.txt").open(encoding="utf-8")
+             if line.strip()][:100]
+MAX_LIVES = 5
+MAX_CHAT_WORDS = 200
+MAX_CHAT_CHARS = 10000
+ROOMS: dict[str, dict] = {}
+LOCK = threading.RLock()
+ROOM_CHANGED = threading.Condition(LOCK)
+
+
+def notify_room(room):
+    room["revision"] = room.get("revision", 0) + 1
+    ROOM_CHANGED.notify_all()
+
+
+def emit_sound(room, sound, score_event=None):
+    event_id = room.get("sound_event_id", 0) + 1
+    room["sound_event_id"] = event_id
+    event = {"id": event_id, "sound": sound, "at": time.time()}
+    if score_event:
+        event["score"] = score_event
+    events = room.setdefault("sound_events", [])
+    events.append(event)
+    room["sound_events"] = events[-100:]
+    notify_room(room)
+
+
+def parse_avatar(value):
+    if not value:
+        return None, None
+    match = re.fullmatch(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})", str(value))
+    if not match:
+        raise ValueError("Bitte wähle ein gültiges Bild aus.")
+    image_type, encoded = match.groups()
+    try:
+        content = base64.b64decode(encoded, validate=True)
+    except binascii.Error as error:
+        raise ValueError("Das Bild konnte nicht gelesen werden.") from error
+    if len(content) > 72 * 1024:
+        raise ValueError("Das Bild ist zu groß. Bitte wähle ein kleineres Bild.")
+    valid = ((image_type == "jpeg" and content.startswith(b"\xff\xd8\xff"))
+             or (image_type == "png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+             or (image_type == "webp" and content.startswith(b"RIFF") and content[8:12] == b"WEBP"))
+    if not valid:
+        raise ValueError("Das Bildformat wird nicht unterstützt.")
+    return content, f"image/{image_type}"
+
+
+def finish_round(room, winner):
+    room["phase"] = "lobby"
+    room["winner"] = winner["name"] if winner else None
+    room["current"] = None
+    room["deadline"] = 0
+    room["turn"] = 0
+    notify_room(room)
+
+
+def new_round(room):
+    room["turn_id"] = room.get("turn_id", 0) + 1
+    active = [p for p in room["players"] if p["lives"] > 0]
+    if not active:
+        winner = max(room["players"], key=lambda p: p.get("score", 0), default=None)
+        finish_round(room, winner)
+        return
+    if len(active) == 1 and all(active[0]["score"] > player.get("score", 0)
+                                for player in room["players"] if player["id"] != active[0]["id"]):
+        finish_round(room, active[0])
+        return
+    room["phase"] = "playing"
+    current_player = active[room.get("turn", 0) % len(active)]
+    room["current"] = current_player["id"]
+    current_player["draft"] = ""
+    current_player["display_text"] = ""
+    current_player["typing_sequence"] = 0
+    current_player["typing_started_at"] = None
+    room["turn"] = (room.get("turn", 0) + 1) % len(active)
+    room["syllable"] = random.choice(SYLLABLES)
+    room["deadline"] = time.time() + room["seconds"]
+    room["used"] = room.get("used", [])
+    notify_room(room)
+
+
+def begin_game(room):
+    room["winner"] = None
+    room["game_id"] = room.get("game_id", 0) + 1
+    room["used"] = []
+    room["turn"] = 0
+    for player in room["players"]:
+        player["lives"] = 3
+        player["score"] = 0
+        player["combo"] = 1
+        player["life_rewards"] = 0
+        player["draft"] = ""
+        player["display_text"] = ""
+        player["display_syllable"] = ""
+        player["typing_started_at"] = None
+    new_round(room)
+
+
+def public_room(room, event_since=0):
+    now = time.time()
+    if room["phase"] == "playing" and now >= room["deadline"]:
+        player = next((p for p in room["players"] if p["id"] == room["current"]), None)
+        if player:
+            player["lives"] = max(0, player["lives"] - 1)
+            player["combo"] = 1
+            player["draft"] = ""
+        emit_sound(room, "explosion", {"playerId": player["id"] if player else None})
+        new_round(room)
+    players = [{"id": p["id"], "name": p["name"], "lives": p["lives"],
+                "hasAvatar": bool(p.get("avatar_data")),
+                "draft": p.get("draft", "") if p["id"] == room.get("current") else "",
+                "displayText": p.get("display_text", ""),
+                "displaySyllable": p.get("display_syllable", ""),
+                "lifeRewards": p.get("life_rewards", 0),
+                "score": p.get("score", 0), "combo": p.get("combo", 1)} for p in room["players"]]
+    return {"code": room["code"], "phase": room["phase"], "players": players,
+            "current": room.get("current"), "syllable": room.get("syllable", ""),
+            "secondsLeft": max(0, round(room.get("deadline", 0) - now)),
+            "seconds": room["seconds"], "winner": room.get("winner"),
+            "revision": room.get("revision", 0), "turnId": room.get("turn_id", 0),
+            "gameId": room.get("game_id", 0),
+            "soundEventId": room.get("sound_event_id", 0),
+            "soundEvents": [event for event in room.get("sound_events", []) if event["id"] > event_since],
+            "chat": room["chat"][-40:], "usedCount": len(room.get("used", []))}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def log_message(self, *_args):
+        pass
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_body(self):
+        return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/avatar":
+            query = dict(part.split("=", 1) for part in parsed.query.split("&") if "=" in part)
+            code, player_id = query.get("code", "").upper(), query.get("playerId", "")
+            with LOCK:
+                room = ROOMS.get(code)
+                player = next((p for p in room["players"] if p["id"] == player_id), None) if room else None
+                if not player or not player.get("avatar_data"):
+                    return self.send_json({"error": "Spielerbild nicht gefunden."}, 404)
+                image_data, image_type = player["avatar_data"], player["avatar_type"]
+            self.send_response(200)
+            self.send_header("Content-Type", image_type)
+            self.send_header("Content-Length", str(len(image_data)))
+            self.send_header("Cache-Control", "private, max-age=86400, immutable")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(image_data)
+            return
+        if parsed.path == "/api/chat-image":
+            query = dict(part.split("=", 1) for part in parsed.query.split("&") if "=" in part)
+            code, image_id = query.get("code", "").upper(), query.get("imageId", "")
+            with LOCK:
+                room = ROOMS.get(code)
+                image = room.get("chat_images", {}).get(image_id) if room else None
+                if not image:
+                    return self.send_json({"error": "Chatbild nicht gefunden."}, 404)
+                image_data, image_type = image
+            self.send_response(200)
+            self.send_header("Content-Type", image_type)
+            self.send_header("Content-Length", str(len(image_data)))
+            self.send_header("Cache-Control", "private, max-age=86400, immutable")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(image_data)
+            return
+        if parsed.path == "/api/state":
+            query = dict(part.split("=", 1) for part in parsed.query.split("&") if "=" in part)
+            code = query.get("code", "").upper()
+            with ROOM_CHANGED:
+                room = ROOMS.get(code)
+                if not room:
+                    return self.send_json({"error": "Raum nicht gefunden"}, 404)
+                since = query.get("since")
+                if since is not None and int(since) == room.get("revision", 0):
+                    remaining = max(0, room.get("deadline", 0) - time.time()) if room["phase"] == "playing" else 20
+                    ROOM_CHANGED.wait(timeout=min(20, remaining) if remaining else 0)
+                    room = ROOMS.get(code)
+                    if not room:
+                        return self.send_json({"error": "Raum nicht gefunden"}, 404)
+                event_since = int(query.get("eventSince", 0))
+                return self.send_json(public_room(room, event_since))
+        return super().do_GET()
+
+    def do_POST(self):
+        try:
+            body = self.read_body()
+            with LOCK:
+                if self.path == "/api/create":
+                    name = str(body.get("name", "")).strip()[:20]
+                    if not name:
+                        return self.send_json({"error": "Bitte gib einen Namen ein."}, 400)
+                    code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
+                    while code in ROOMS:
+                        code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
+                    avatar_data, avatar_type = parse_avatar(body.get("avatar"))
+                    player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None}
+                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}}
+                    return self.send_json({"code": code, "playerId": player["id"]})
+                code = str(body.get("code", "")).upper()
+                room = ROOMS.get(code)
+                if not room:
+                    return self.send_json({"error": "Raum nicht gefunden."}, 404)
+                player_id = str(body.get("playerId", ""))
+                player = next((p for p in room["players"] if p["id"] == player_id), None)
+                if self.path == "/api/leave":
+                    if player:
+                        was_current = room.get("current") == player_id
+                        room["players"].remove(player)
+                        if not room["players"]:
+                            ROOMS.pop(code, None)
+                        elif was_current and room["phase"] == "playing":
+                            new_round(room)
+                        if code in ROOMS:
+                            notify_room(room)
+                        else:
+                            ROOM_CHANGED.notify_all()
+                    return self.send_json({"ok": True})
+                if self.path == "/api/join":
+                    name = str(body.get("name", "")).strip()[:20]
+                    if not name:
+                        return self.send_json({"error": "Bitte gib einen Namen ein."}, 400)
+                    if room["phase"] != "lobby":
+                        return self.send_json({"error": "Die Runde läuft bereits."}, 400)
+                    if len(room["players"]) >= 10:
+                        return self.send_json({"error": "Der Raum ist voll (maximal 10 Spieler)."}, 400)
+                    if any(p["name"].casefold() == name.casefold() for p in room["players"]):
+                        return self.send_json({"error": "Dieser Name ist bereits vergeben."}, 400)
+                    avatar_data, avatar_type = parse_avatar(body.get("avatar"))
+                    player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None}
+                    room["players"].append(player)
+                    notify_room(room)
+                    return self.send_json({"code": code, "playerId": player["id"]})
+                if self.path == "/api/start":
+                    if not room["players"] or room["players"][0]["id"] != player_id:
+                        return self.send_json({"error": "Nur der Spielleiter kann starten."}, 403)
+                    if len(room["players"]) < 2:
+                        return self.send_json({"error": "Zum Spielen braucht ihr mindestens zwei Personen."}, 400)
+                    begin_game(room)
+                    return self.send_json({"ok": True})
+                if self.path == "/api/life":
+                    if not player or player["lives"] <= 0:
+                        return self.send_json({"error": "Der Spieler ist nicht mehr im Spiel."}, 403)
+                    reward_id = int(body.get("rewardId", 0))
+                    claimed = player.get("life_rewards", 0)
+                    if reward_id <= claimed:
+                        return self.send_json({"ok": True, "lives": player["lives"], "lifeRewards": claimed})
+                    if reward_id != claimed + 1:
+                        return self.send_json({"error": "Die Lebensbelohnung ist nicht gültig."}, 409)
+                    player["life_rewards"] = reward_id
+                    player["lives"] = min(MAX_LIVES, player["lives"] + 1)
+                    notify_room(room)
+                    return self.send_json({"ok": True, "lives": player["lives"], "lifeRewards": reward_id})
+                if self.path == "/api/typing":
+                    if not player or room["phase"] != "playing" or player_id != room["current"]:
+                        return self.send_json({"error": "Du bist gerade nicht an der Reihe."}, 403)
+                    if int(body.get("turnId", -1)) != room.get("turn_id", 0):
+                        return self.send_json({"error": "Dieser Zug ist bereits vorbei."}, 409)
+                    if time.time() >= room["deadline"]:
+                        public_room(room)
+                        return self.send_json({"error": "Die Zeit ist abgelaufen."}, 400)
+                    sequence = int(body.get("sequence", 0))
+                    if sequence <= player.get("typing_sequence", 0):
+                        return self.send_json({"ok": True})
+                    player["typing_sequence"] = sequence
+                    draft = " ".join(str(body.get("text", "")).split())[:44]
+                    if draft and player.get("typing_started_at") is None:
+                        player["typing_started_at"] = time.time()
+                    player["draft"] = draft
+                    notify_room(room)
+                    return self.send_json({"ok": True})
+                if self.path == "/api/word":
+                    if not player or room["phase"] != "playing" or player_id != room["current"]:
+                        return self.send_json({"error": "Du bist gerade nicht an der Reihe."}, 403)
+                    word = str(body.get("word", "")).strip()
+                    if time.time() >= room["deadline"]:
+                        public_room(room)
+                        return self.send_json({"error": "Die Zeit ist abgelaufen."}, 400)
+                    player["draft"] = ""
+                    if not word or len(word) > 80 or not any(ch.isalpha() for ch in word) or room["syllable"].casefold() not in word.casefold():
+                        emit_sound(room, "wrong", {"playerId": player_id})
+                        notify_room(room)
+                        return self.send_json({"error": "Das Wort enthält die Buchstabenfolge nicht." if word else "Bitte gib ein Wort ein."}, 400)
+                    if word in room["used"]:
+                        emit_sound(room, "locked", {"playerId": player_id})
+                        notify_room(room)
+                        return self.send_json({"error": "LOCKED – dieses Wort wurde schon verwendet.", "locked": True}, 409)
+                    if word.casefold() not in WORDS:
+                        emit_sound(room, "wrong", {"playerId": player_id})
+                        notify_room(room)
+                        return self.send_json({"error": "Dieses Wort steht nicht in der Wortliste. Versuch es noch einmal!", "wrong": True}, 422)
+                    room["used"].append(word)
+                    now = time.time()
+                    started_at = player.get("typing_started_at") or (room["deadline"] - room["seconds"])
+                    elapsed = min(room["seconds"], max(0.0, now - started_at))
+                    speed_factor = 1 + 0.12 * (room["seconds"] - elapsed) / room["seconds"]
+                    combo_used = max(1, player.get("combo", 1))
+                    word_length = len(word)
+                    combo_factor = 1 + 0.08 * (combo_used - 1)
+                    score_gain = round((word_length ** 2) * 10 * combo_factor * speed_factor)
+                    score_before = player.get("score", 0)
+                    player["score"] = score_before + score_gain
+                    player["combo"] = combo_used + 1
+                    earned_life = bool(body.get("lifeEarned")) and player["lives"] < MAX_LIVES
+                    emit_sound(room, "getlive" if earned_life else "won", {
+                        "playerId": player_id, "wordLength": word_length,
+                        "elapsedSeconds": round(elapsed, 2), "points": score_gain,
+                        "scoreBefore": score_before, "scoreAfter": player["score"],
+                        "comboBefore": combo_used, "comboAfter": player["combo"],
+                    })
+                    player["display_text"] = word
+                    player["display_syllable"] = room["syllable"]
+                    new_round(room)
+                    return self.send_json({"ok": True})
+                if self.path == "/api/chat":
+                    message = str(body.get("message", "")).strip()
+                    if len(message) > MAX_CHAT_CHARS:
+                        return self.send_json({"error": "Chatnachrichten dürfen höchstens 10.000 Zeichen lang sein."}, 400)
+                    if len(message.split()) > MAX_CHAT_WORDS:
+                        return self.send_json({"error": "Pro Chatnachricht sind höchstens 200 Wörter erlaubt."}, 400)
+                    image_data, image_type = parse_avatar(body.get("image"))
+                    if not player or (not message and not image_data):
+                        return self.send_json({"error": "Bitte gib eine Nachricht ein oder wähle ein Bild aus."}, 400)
+                    image_id = None
+                    if image_data:
+                        image_id = secrets.token_hex(8)
+                        room.setdefault("chat_images", {})[image_id] = (image_data, image_type)
+                    room["chat"].append({"name": player["name"], "message": message, "imageId": image_id, "at": time.time()})
+                    room["chat"] = room["chat"][-40:]
+                    retained_images = {item["imageId"] for item in room["chat"] if item.get("imageId")}
+                    room["chat_images"] = {key: value for key, value in room["chat_images"].items() if key in retained_images}
+                    notify_room(room)
+                    return self.send_json({"ok": True})
+            self.send_json({"error": "Unbekannte Aktion."}, 404)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            self.send_json({"error": "Ungültige Anfrage."}, 400)
+
+
+if __name__ == "__main__":
+    print(f"Bombenspiel läuft auf http://localhost:8000 (Wörterbuch: {len(WORDS):,} Wörter)")
+    ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()

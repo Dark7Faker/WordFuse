@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#11131b">
+  <title>Bombenspiel</title>
+  <link rel="stylesheet" href="style.css?v=ui-70">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="shell">
+    <header class="topbar"><a class="brand" id="brandHome" href="/"><span class="brand-mark">B</span><span>BOMBENSPIEL</span></a><div id="topActions" class="game-actions hidden"><button id="startButton" class="start-button hidden">Runde starten</button><button class="room-share" id="copyCode">RAUMCODE <strong id="shownCode"></strong></button></div></header>
+    <section id="setup" class="setup-view">
+      <div class="hero-copy"><h1>Behalte die Nerven.<br><span>Finde das Wort.</span></h1></div>
+      <div class="setup-card"><div class="card-heading"><span class="card-icon">↗</span><div><h2>Raum</h2></div><div class="profile-controls"><button type="button" id="avatarPick" class="avatar-pick" aria-label="Profilbild hochladen" title="Profilbild hochladen"><span id="avatarPreview" class="avatar-preview">?</span><span class="avatar-pick-mark">＋</span></button><button type="button" id="removeAvatar" class="avatar-trash hidden" aria-label="Profilbild entfernen" title="Profilbild entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></div><div class="identity-row"><div class="name-column"><label for="playerName">DEIN NAME</label><input id="playerName" maxlength="20" placeholder="Wie sollen wir dich nennen?" autocomplete="nickname"></div></div><input id="avatarFile" class="hidden" type="file" accept="image/*"><p id="avatarError" class="avatar-error"></p><div class="mode-tabs"><button id="createMode" class="mode active">Neue Runde</button><button id="joinMode" class="mode">Code eingeben</button></div><div id="roomField" class="room-field hidden"><label for="roomCode">RAUMCODE</label><input id="roomCode" maxlength="4" placeholder="z. B. A4K9" autocomplete="off"></div><button id="enterButton" class="primary-button">Raum erstellen <span>→</span></button><p class="form-error" id="setupError"></p></div>
+    </section>
+    <section id="game" class="game-view hidden">
+      <div class="game-layout"><div class="board-panel"><div id="alphabetLetters" class="alphabet-letters" aria-label="Buchstabenfortschritt"></div><div class="board" id="board"><div class="orbit" id="orbit"></div><div class="fire-effect" id="fireEffect" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="bomb" id="bomb"><div class="fuse"><i></i><i></i><i></i></div><div class="bomb-screen"><strong id="syllable">···</strong></div></div></div><form class="word-form" id="wordForm"><input id="wordInput" maxlength="80" autocomplete="off" disabled></form></div>
+      <aside class="sidebar"><section class="side-card players-card"><div class="side-title"><div><h2>Mitspieler</h2></div><span class="player-count" id="playerCount">0</span></div><div id="playersList" class="players-list"></div></section><section class="side-card chat-card"><div class="side-title"><div><h2>Chat</h2></div></div><div id="chatMessages" class="chat-messages"></div><form id="chatForm" class="chat-form"><input id="chatImageFile" class="hidden" type="file" accept="image/*"><button id="chatImageButton" class="chat-image-button" type="button" aria-label="Bild aus Gerät auswählen" title="Bild senden"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></button><input id="chatInput" maxlength="10000" placeholder="Nachricht schreiben …" autocomplete="off"><button type="submit" aria-label="Nachricht senden">↑</button></form></section></aside></div>
+    </section>
+  </main>
+  <script src="app.js?v=ui-77"></script>
+</body>
+</html>

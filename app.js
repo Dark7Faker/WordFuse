@@ -1,0 +1,729 @@
+const $ = (id) => document.getElementById(id);
+let mode = "create", code = "", playerId = "", playerAvatar = "", roomState = null, previousChatCount = 0, previousChatKey = "", isMyTurn = false, typingSequence = 0, stateRevision = -1, polling = false;
+const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291", "#70b7b4", "#b6a486", "#c18f73", "#8e9bc6"];
+const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
+let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alphabetStorageKey = "", currentGameId = null, lifeRewardInFlight = false, lastSoundEventId = -1, activeTickTurn = null, soundsUnlocked = false;
+const wordSuccessAnimations = new Map();
+const lifeImpactAnimations = new Map();
+const avatarMarkAnimations = new Map();
+const WORD_SUCCESS_DURATION = 400;
+const LIFE_IMPACT_DURATION = 620;
+const effectSounds = {
+  explosion: new Audio("/sounds/Explosion.mp3"),
+  getlive: new Audio("/sounds/GetLive.mp3"),
+  locked: new Audio("/sounds/Locked.mp3"),
+  won: new Audio("/sounds/Won.mp3"),
+  wrong: new Audio("/sounds/Wrong.mp3")
+};
+const tickingSound = new Audio("/sounds/Ticking.mp3");
+tickingSound.loop = true;
+for (const sound of [...Object.values(effectSounds), tickingSound]) sound.preload = "auto";
+document.addEventListener("pointerdown", unlockSounds, { once: true });
+document.addEventListener("keydown", unlockSounds, { once: true });
+
+function unlockSounds() {
+  if (soundsUnlocked) return;
+  soundsUnlocked = true;
+  for (const sound of [...Object.values(effectSounds), tickingSound]) {
+    const muted = sound.muted;
+    sound.muted = true;
+    const started = sound.play();
+    if (started?.then) started.then(() => {
+      sound.pause(); sound.currentTime = 0; sound.muted = muted;
+    }).catch(() => { sound.muted = muted; });
+  }
+}
+function playEffect(name) {
+  const sound = effectSounds[name];
+  if (!sound) return;
+  sound.currentTime = 0;
+  sound.play().catch(() => {});
+}
+function syncTicking(state) {
+  const bomb = $("bomb");
+  if (state.phase !== "playing") {
+    tickingSound.pause();
+    tickingSound.currentTime = 0;
+    activeTickTurn = null;
+    bomb?.classList.remove("is-ticking");
+    return;
+  }
+  bomb?.classList.add("is-ticking");
+  if (activeTickTurn !== state.turnId) {
+    activeTickTurn = state.turnId;
+    tickingSound.pause();
+    tickingSound.currentTime = 0;
+    tickingSound.play().catch(() => { activeTickTurn = null; });
+  }
+}
+function formatScore(value) { return new Intl.NumberFormat("de-DE").format(Number(value) || 0); }
+function formatSeconds(value) { return Number(value).toFixed(1).replace(".", ","); }
+function willEarnLife(word) {
+  const lives = roomState?.players.find((player) => player.id === playerId)?.lives || 0;
+  if (!localLetters.length || lives >= 5) return false;
+  const used = new Set([...word.toLocaleUpperCase("de-DE")]);
+  return localLetters.every((letter) => used.has(letter));
+}
+
+async function request(path, data) {
+  const response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Das hat gerade nicht geklappt.");
+  return result;
+}
+function setMode(next) {
+  mode = next;
+  $("createMode").classList.toggle("active", mode === "create");
+  $("joinMode").classList.toggle("active", mode === "join");
+  $("roomField").classList.toggle("hidden", mode !== "join");
+  $("enterButton").innerHTML = mode === "create" ? 'Raum erstellen <span>→</span>' : 'Beitreten <span>→</span>';
+}
+function updateAvatarPreview() {
+  const preview = $("avatarPreview");
+  preview.replaceChildren();
+  if (playerAvatar) {
+    const image = document.createElement("img");
+    image.src = playerAvatar;
+    image.alt = "Vorschau des Spieler-Icons";
+    preview.append(image);
+    $("removeAvatar").classList.remove("hidden");
+  } else {
+    preview.textContent = $("playerName").value.trim().charAt(0).toUpperCase() || "?";
+    $("removeAvatar").classList.add("hidden");
+  }
+}
+$("playerName").addEventListener("input", updateAvatarPreview);
+$("avatarPick").onclick = () => $("avatarFile").click();
+$("brandHome").onclick = async (event) => {
+  if ($("game").classList.contains("hidden")) return;
+  event.preventDefault();
+  try { await request("leave", { code, playerId }); } catch { }
+  sessionStorage.removeItem("bomb-player");
+  code = ""; playerId = ""; stateRevision = -1;
+  location.assign("/");
+};
+$("removeAvatar").onclick = () => { playerAvatar = ""; $("avatarFile").value = ""; $("avatarError").textContent = ""; updateAvatarPreview(); };
+$("avatarFile").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  $("avatarError").textContent = "";
+  if (!file.type.startsWith("image/") || file.size > 12 * 1024 * 1024) {
+    $("avatarError").textContent = "Bitte wähle ein Bild unter 12 MB aus.";
+    event.target.value = "";
+    return;
+  }
+  const source = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = source; });
+    const canvas = document.createElement("canvas"), context = canvas.getContext("2d");
+    let result = "";
+    for (const size of [256, 224, 192, 160]) {
+      canvas.width = size; canvas.height = size;
+      context.fillStyle = "#f3f1ec"; context.fillRect(0, 0, size, size);
+      const scale = Math.min(size / image.width, size / image.height);
+      const width = image.width * scale, height = image.height * scale;
+      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      for (const quality of [0.78, 0.62, 0.48]) {
+        result = canvas.toDataURL("image/jpeg", quality);
+        if (result.length <= 95000) break;
+      }
+      if (result.length <= 95000) break;
+    }
+    if (result.length > 95000) throw new Error("Das Bild konnte nicht klein genug verkleinert werden.");
+    playerAvatar = result;
+    updateAvatarPreview();
+  } catch {
+    $("avatarError").textContent = "Das Bild konnte nicht geladen werden.";
+    playerAvatar = "";
+    updateAvatarPreview();
+  } finally {
+    URL.revokeObjectURL(source);
+    event.target.value = "";
+  }
+});
+$("createMode").onclick = () => setMode("create");
+$("joinMode").onclick = () => setMode("join");
+$("roomCode").oninput = (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
+$("enterButton").onclick = async () => {
+  $("setupError").textContent = "";
+  let name = $("playerName").value.trim();
+  if (!name) {
+    const digits = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+    name = `User ${digits.toString().padStart(6, "0")}`;
+    $("playerName").value = name;
+    updateAvatarPreview();
+  }
+  $("enterButton").disabled = true;
+  try {
+    const result = mode === "create" ? await request("create", { name, avatar: playerAvatar }) : await request("join", { name, code: $("roomCode").value, avatar: playerAvatar });
+    code = result.code; playerId = result.playerId;
+    loadAlphabetProgress();
+    sessionStorage.setItem("bomb-player", JSON.stringify({ code, playerId, name }));
+    $("setup").classList.add("hidden"); $("game").classList.remove("hidden"); $("topActions").classList.remove("hidden"); $("shownCode").textContent = code;
+    poll();
+  } catch (error) {
+    if (!error.message.toLocaleLowerCase("de").startsWith("raum nicht gefunden")) $("setupError").textContent = error.message;
+  }
+  finally { $("enterButton").disabled = false; }
+};
+$("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
+$("startButton").onclick = async () => { try { await request("start", { code, playerId }); await poll(); } catch { } };
+$("wordInput").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); $("wordForm").requestSubmit(); }
+});
+$("wordInput").addEventListener("input", () => {
+  const value = $("wordInput").value.replace(/\s+/g, " ").slice(0, 44);
+  renderLocalDraft(value);
+  if (isMyTurn && roomState) {
+    const sequence = ++typingSequence;
+    request("typing", { code, playerId, text: value, sequence, turnId: roomState.turnId }).catch(() => {});
+  }
+});
+$("wordForm").onsubmit = async (event) => {
+  event.preventDefault(); const input = $("wordInput"), word = input.value.trim(); if (!word) return;
+  input.value = "";
+  renderLocalDraft("");
+  try { await request("word", { code, playerId, word, lifeEarned: willEarnLife(word) }); consumeLocalLetters(word); await poll(); }
+  catch { await poll(); }
+};
+$("chatImageButton").onclick = () => $("chatImageFile").click();
+$("chatImageFile").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const button = $("chatImageButton");
+  button.disabled = true;
+  try {
+    const image = await compressChatImage(file);
+    await request("chat", { code, playerId, message: "", image });
+    await poll();
+    button.title = "Bild gesendet";
+  } catch (error) {
+    button.title = error.message || "Das Bild konnte nicht gesendet werden.";
+  } finally {
+    event.target.value = "";
+    button.disabled = false;
+  }
+});
+async function compressChatImage(file) {
+  if (!file.type.startsWith("image/") || file.size > 12 * 1024 * 1024) throw new Error("Bitte wähle ein Bild unter 12 MB aus.");
+  const source = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = source; });
+    const canvas = document.createElement("canvas"), context = canvas.getContext("2d");
+    let result = "";
+    for (const size of [512, 448, 384, 320, 256]) {
+      canvas.width = size; canvas.height = size;
+      context.fillStyle = "#191b25"; context.fillRect(0, 0, size, size);
+      const scale = Math.min(size / image.width, size / image.height);
+      const width = image.width * scale, height = image.height * scale;
+      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      for (const quality of [0.78, 0.64, 0.5, 0.38]) {
+        result = canvas.toDataURL("image/jpeg", quality);
+        if (result.length <= 93000) break;
+      }
+      if (result.length <= 93000) break;
+    }
+    if (result.length > 93000) throw new Error("Das Bild ließ sich nicht klein genug komprimieren.");
+    return result;
+  } finally { URL.revokeObjectURL(source); }
+}
+$("chatInput").addEventListener("input", () => $("chatInput").setCustomValidity(""));
+$("chatForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = $("chatInput"), message = input.value.trim();
+  if (!message) return;
+  if (message.split(/\s+/u).filter(Boolean).length > 200) {
+    input.setCustomValidity("Pro Chatnachricht sind höchstens 200 Wörter erlaubt.");
+    input.reportValidity();
+    return;
+  }
+  try { await request("chat", { code, playerId, message }); input.value = ""; await poll(); }
+  catch (error) { input.setCustomValidity(error.message || "Die Nachricht konnte nicht gesendet werden."); input.reportValidity(); }
+};
+async function poll() {
+  if (polling || !code) return;
+  polling = true;
+  let succeeded = false;
+  try {
+    const revisionQuery = stateRevision < 0 ? "" : `&since=${stateRevision}`;
+    const eventQuery = `&eventSince=${Math.max(0, lastSoundEventId)}`;
+    const response = await fetch(`/api/state?code=${encodeURIComponent(code)}${revisionQuery}${eventQuery}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("Die Verbindung zum Raum ist verloren gegangen.");
+    const state = await response.json();
+    stateRevision = state.revision ?? stateRevision;
+    render(state);
+    succeeded = true;
+  } catch { }
+  finally {
+    polling = false;
+    if (code) setTimeout(poll, succeeded ? 0 : 500);
+  }
+}
+function render(state) {
+  const nextGameId = Number(state.gameId) || 0;
+  if (currentGameId === null) currentGameId = nextGameId;
+  else if (nextGameId !== currentGameId) {
+    currentGameId = nextGameId;
+    localLetters = [...ALPHABET];
+    letterCycle = 0;
+    alphabetRenderKey = "";
+    saveAlphabetProgress();
+  }
+  const newScoreEvents = [];
+  const lostLifePlayers = [];
+  const wrongWordPlayers = [];
+  const lockedWordPlayers = [];
+  const correctWordPlayers = [];
+  if (lastSoundEventId < 0) {
+    lastSoundEventId = state.soundEventId || 0;
+  } else {
+    for (const event of state.soundEvents || []) {
+      if (event.id > lastSoundEventId) {
+        playEffect(event.sound);
+        if (event.sound === "explosion") {
+          playBombExplosion();
+          const impactedPlayerId = event.playerId || event.score?.playerId;
+          if (impactedPlayerId) lostLifePlayers.push(impactedPlayerId);
+        }
+        if (event.sound === "wrong") {
+          const wrongPlayerId = event.playerId || event.score?.playerId;
+          if (wrongPlayerId) wrongWordPlayers.push(wrongPlayerId);
+        }
+        if (event.sound === "locked") {
+          const lockedPlayerId = event.playerId || event.score?.playerId;
+          if (lockedPlayerId) lockedWordPlayers.push(lockedPlayerId);
+        }
+        if ((event.sound === "won" || event.sound === "getlive") && event.score?.playerId) {
+          correctWordPlayers.push(event.score.playerId);
+        }
+        if (event.score) {
+          const scoreOwner = state.players.find((player) => player.id === event.score.playerId);
+          const eventAge = event.at ? Date.now() / 1000 - event.at : Infinity;
+          if (scoreOwner && scoreOwner.score === event.score.scoreAfter && eventAge >= 0 && eventAge < 3) {
+            newScoreEvents.push(event.score);
+          }
+        }
+      }
+    }
+    lastSoundEventId = Math.max(lastSoundEventId, state.soundEventId || 0);
+  }
+  syncTicking(state);
+  roomState = state;
+  const active = state.players.find((p) => p.id === state.current);
+  const mine = state.current === playerId && state.phase === "playing";
+  const gainedTurn = mine && !isMyTurn;
+  if (!mine && isMyTurn) $("wordInput").value = "";
+  if (gainedTurn) typingSequence = 0;
+  $("syllable").textContent = state.syllable || "···";
+  $("playerCount").textContent = state.players.length;
+  $("startButton").classList.toggle("hidden", state.phase !== "lobby" || !state.players.length || state.players[0]?.id !== playerId);
+  $("wordInput").disabled = !mine;
+  $("wordForm").classList.toggle("inactive", !mine);
+  if (gainedTurn) requestAnimationFrame(() => $("wordInput").focus());
+  isMyTurn = mine;
+  renderSeats(state.players, active?.id, state.syllable);
+  for (const lostPlayerId of lostLifePlayers) animateLifeImpact(lostPlayerId);
+  for (const wrongPlayerId of wrongWordPlayers) animateWrongWord(wrongPlayerId);
+  for (const lockedPlayerId of lockedWordPlayers) animateLockedWord(lockedPlayerId);
+  for (const correctPlayerId of correctWordPlayers) animateCorrectWord(correctPlayerId);
+  for (const scoreEvent of newScoreEvents) {
+    animateProfileScore(scoreEvent);
+    animateSubmittedWord(scoreEvent);
+    showScoreAnimation(scoreEvent);
+  }
+  const mineState = state.players.find((p) => p.id === playerId);
+  if (mineState) {
+    const earned = Number(mineState.lifeRewards || 0);
+    if (earned > letterCycle) { letterCycle = earned; saveAlphabetProgress(); }
+    if (earned < letterCycle) claimLifeReward(earned + 1);
+  }
+  renderAlphabet(localLetters);
+  $("playersList").innerHTML = state.players.map((p, i) => `<div class="player-row">${avatarMarkup(p, "mini-avatar", i)}<div class="player-info"><span>${escapeHtml(p.name)}${p.id === playerId ? " (Du)" : ""}</span><small>${p.id === state.players[0]?.id ? "Spielleitung" : p.lives ? "Im Spiel" : "Ausgeschieden"}</small><small class="player-score">${formatScore(p.score)}</small></div></div>`).join("");
+  const latestChat = state.chat[state.chat.length - 1];
+  const latestChatKey = latestChat ? `${latestChat.at}:${latestChat.name}:${latestChat.imageId || ""}` : "";
+  if (state.chat.length !== previousChatCount || latestChatKey !== previousChatKey) { const box = $("chatMessages"); box.innerHTML = state.chat.map((item) => `<div class="chat-message"><strong>${escapeHtml(item.name)}</strong>${item.message ? `<p>${linkifyChatText(item.message)}</p>` : ""}${item.imageId ? `<img class="chat-image" src="/api/chat-image?code=${encodeURIComponent(code)}&imageId=${encodeURIComponent(item.imageId)}" alt="Bild von ${escapeHtml(item.name)}" loading="lazy">` : ""}</div>`).join(""); box.scrollTop = box.scrollHeight; previousChatCount = state.chat.length; previousChatKey = latestChatKey; }
+}
+function renderSeats(players, currentId, currentSyllable) {
+  const orbit = $("orbit"), board = $("board"), center = 50, count = players.length;
+  const compact = window.innerWidth <= 790;
+  const seatWidth = compact ? (window.innerWidth <= 520 ? 120 : 170) : 245;
+  const seatHeight = compact ? (window.innerWidth <= 520 ? 105 : 145) : 180;
+  const bomb = $("bomb");
+  const bombWidth = bomb.offsetWidth, bombHeight = bomb.offsetHeight;
+  let seatScale = count > 3 ? Math.max(.65, 1 - (count - 3) * .06) : 1;
+  const gap = 18;
+  const fitScale = Math.min((board.clientWidth - bombWidth - gap * 2 - 12) / seatWidth,
+    (board.clientHeight - bombHeight - gap * 2 - 12) / (seatHeight * 2));
+  seatScale = Math.min(seatScale, Math.max(.48, fitScale));
+  const scaledWidth = seatWidth * seatScale, scaledHeight = seatHeight * seatScale;
+  const bombClearance = Math.max(bombWidth / 2 + scaledWidth / 2 + gap, bombHeight / 2 + scaledHeight / 2 + gap);
+  const spacingRadius = count > 2 ? (scaledWidth + 22) / (2 * Math.sin(Math.PI / count)) : 0;
+  const wantedRadius = Math.max(bombClearance + 40 + Math.max(0, count - 2) * 24,
+    spacingRadius, 160 + Math.max(0, count - 2) * 24);
+  const angleOffset = count <= 2 ? 0 : -Math.PI / 2;
+  const horizontalRadius = Math.max(0, Math.min(...players.map((_, i) => {
+    const angle = (2 * Math.PI * i / count) + angleOffset;
+    const dx = Math.abs(Math.cos(angle));
+    return dx < .001 ? Infinity : (board.clientWidth / 2 - scaledWidth / 2 - 6) / dx;
+  })));
+  const verticalRadius = Math.max(0, Math.min(...players.map((_, i) => {
+    const angle = (2 * Math.PI * i / count) + angleOffset;
+    const dy = Math.abs(Math.sin(angle));
+    return dy < .001 ? Infinity : (board.clientHeight / 2 - scaledHeight / 2 - 6) / dy;
+  })));
+  const radiusX = count <= 2
+    ? Math.min(horizontalRadius, Math.max(bombClearance + 10, board.clientWidth * .22))
+    : Math.min(horizontalRadius, Math.max(wantedRadius, board.clientWidth * .38));
+  const radiusY = Math.min(verticalRadius, wantedRadius);
+  board.classList.toggle("many-players", count > 2);
+  board.style.setProperty("--seat-scale", seatScale);
+  const radiusXPercent = radiusX / board.clientWidth * 100;
+  const radiusYPercent = radiusY / board.clientHeight * 100;
+  orbit.innerHTML = players.map((p, i) => {
+    const angle = (2 * Math.PI * i / count) + angleOffset;
+    const x = center + radiusXPercent * Math.cos(angle);
+    const topSeatLift = count >= 3 && i === 0 ? Math.min(70, board.clientHeight * .14) : 0;
+    const y = center + radiusYPercent * Math.sin(angle) - topSeatLift / board.clientHeight * 100;
+    const seatText = (p.id === currentId && p.id === playerId && isMyTurn ? $("wordInput").value : (p.displayText || p.draft || "")).replace(/\s+/g, " ").slice(0, 44);
+    const seatSyllable = p.id === currentId ? currentSyllable : p.displaySyllable;
+    const success = wordSuccessAnimations.get(p.id);
+    const isCurrentWord = p.id === currentId || Boolean(success);
+    const impact = lifeImpactAnimations.get(p.id);
+    const impactElapsed = impact ? performance.now() - impact.startedAt : LIFE_IMPACT_DURATION;
+    const impactActive = impact && impactElapsed < LIFE_IMPACT_DURATION;
+    if (impact && !impactActive) lifeImpactAnimations.delete(p.id);
+    const impactNameClass = impactActive && !impact.avatarOnly ? " impact-shake" : "";
+    const impactAvatarClass = impactActive ? " impact-shake" : "";
+    const impactDelay = impactActive ? `;--impact-delay:-${impactElapsed / 1000}s` : "";
+    const avatarMark = avatarMarkAnimations.get(p.id);
+    const markElapsed = avatarMark ? performance.now() - avatarMark.startedAt : Infinity;
+    const markActive = avatarMark && markElapsed < 850;
+    if (avatarMark && !markActive) avatarMarkAnimations.delete(p.id);
+    const correctPulseClass = markActive && avatarMark.type === "correct" ? " correct-pulse" : "";
+    const correctPulseDelay = correctPulseClass ? `;--correct-pulse-delay:-${markElapsed / 1000}s` : "";
+    const markStyle = `style="--wrong-mark-delay:-${markElapsed / 1000}s"`;
+    const markHtml = markActive
+      ? avatarMark.type === "locked"
+        ? `<span class="locked-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg></span>`
+        : avatarMark.type === "correct"
+          ? `<span class="correct-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></svg></span>`
+          : `<span class="wrong-mark" ${markStyle} aria-hidden="true">×</span>`
+      : "";
+    return `<div class="player-seat${p.id === currentId ? " current" : ""}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
+  }).join("");
+
+}
+function loadAlphabetProgress() {
+  alphabetStorageKey = `bomb-alphabet:${code}:${playerId}`;
+  try {
+    const saved = JSON.parse(localStorage.getItem(alphabetStorageKey) || "null");
+    const remaining = Array.isArray(saved?.remaining) ? new Set(saved.remaining) : new Set(ALPHABET);
+    localLetters = ALPHABET.filter((letter) => remaining.has(letter));
+    letterCycle = Math.max(0, Number(saved?.cycle) || 0);
+  } catch {
+    localLetters = [...ALPHABET];
+    letterCycle = 0;
+  }
+}
+function saveAlphabetProgress() {
+  if (!alphabetStorageKey) return;
+  try { localStorage.setItem(alphabetStorageKey, JSON.stringify({ remaining: localLetters, cycle: letterCycle })); } catch { }
+}
+function consumeLocalLetters(word) {
+  const used = new Set([...word.toLocaleUpperCase("de-DE")]);
+  localLetters = localLetters.filter((letter) => !used.has(letter));
+  if (localLetters.length === 0) {
+    localLetters = [...ALPHABET];
+    letterCycle += 1;
+    claimLifeReward(letterCycle);
+  }
+  saveAlphabetProgress();
+  renderAlphabet(localLetters);
+}
+function claimLifeReward(rewardId) {
+  if (lifeRewardInFlight) return;
+  lifeRewardInFlight = true;
+  request("life", { code, playerId, rewardId }).then(() => poll()).catch(() => {
+    setTimeout(() => claimLifeReward(rewardId), 1200);
+  }).finally(() => { lifeRewardInFlight = false; });
+}
+function animateProfileScore(details) {
+  const duration = 1250;
+  const started = performance.now();
+  const findScore = () => [...document.querySelectorAll(".player-seat")]
+    .find((seat) => seat.dataset.playerId === details.playerId)?.querySelector(".seat-score");
+  const score = findScore();
+  if (score) score.textContent = formatScore(details.scoreBefore);
+  const tick = (now) => {
+    const progress = Math.min(1, (now - started) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = findScore();
+    if (current) current.textContent = formatScore(Math.round(details.scoreBefore + (details.scoreAfter - details.scoreBefore) * eased));
+    if (progress < 1) {
+      requestAnimationFrame(tick);
+    } else if (current) {
+      current.textContent = formatScore(details.scoreAfter);
+      current.classList.add("countup-punch");
+      setTimeout(() => current.classList.remove("countup-punch"), 340);
+    }
+  };
+  requestAnimationFrame(tick);
+}
+function showScoreAnimation(details) {
+  const seat = [...document.querySelectorAll(".player-seat")].find((item) => item.dataset.playerId === details.playerId);
+  const word = seat?.querySelector(".seat-word");
+  const board = $("board");
+  if (!word || !board) return;
+  const wordRect = word.getBoundingClientRect();
+  const boardRect = board.getBoundingClientRect();
+  const centerX = wordRect.left + wordRect.width / 2 - boardRect.left;
+  const overlay = document.createElement("div");
+  overlay.className = "score-overlay";
+  const metrics = [
+    { from: details.comboBefore, to: details.comboAfter, duration: 1050, format: (number) => `${Math.round(number)}x`, position: "left", baseSize: 23, closeness: Math.min(1, details.comboAfter / 50) },
+    { from: 0, to: details.wordLength, duration: 650, format: (number) => `${Math.round(number)}`, position: "right", baseSize: 27, closeness: Math.min(1, details.wordLength / 25) },
+    { from: 0, to: details.elapsedSeconds, duration: 850, format: (number) => `${formatSeconds(number)}s`, position: "below", baseSize: 20, closeness: 1 / (1 + Math.max(0, details.elapsedSeconds) / 2) },
+  ];
+  const context = document.createElement("canvas").getContext("2d");
+  for (const metric of metrics) {
+    metric.fontSize = metric.baseSize * (1 + .4 * metric.closeness);
+    context.font = `750 ${metric.fontSize}px monospace`;
+    metric.width = context.measureText(metric.format(metric.to)).width * 1.18 + 12;
+  }
+  const boardWidth = board.clientWidth;
+  const maxMetricWidth = Math.max(...metrics.map((metric) => metric.width));
+  const edgeLimit = Math.min(centerX - 12 - maxMetricWidth / 2, boardWidth - 12 - centerX - maxMetricWidth / 2);
+  const slotGap = Math.max(wordRect.width / 3, maxMetricWidth + 18);
+  const spacing = Math.min(slotGap, Math.max(0, edgeLimit));
+  const verticalStep = Math.max(...metrics.map((metric) => metric.fontSize)) + 14;
+  const useSeparateRows = edgeLimit < slotGap;
+  const slots = [-spacing, 0, spacing];
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  metrics.forEach((metric, i) => {
+    metric.x = centerX + slots[i];
+    metric.y = wordRect.bottom - boardRect.top + 10 + (useSeparateRows ? i * verticalStep : 0);
+    metric.rotation = Math.round((Math.random() * 16 - 8) * 10) / 10;
+  });
+  for (const metric of metrics) {
+    const float = document.createElement("span");
+    float.className = `score-float score-${metric.position}`;
+    float.style.left = `${metric.x}px`;
+    float.style.top = `${metric.y}px`;
+    float.style.setProperty("--metric-size", `${metric.fontSize}px`);
+    float.style.setProperty("--metric-rotation", `${metric.rotation}deg`);
+    float.style.setProperty("--metric-grow-duration", `${metric.duration}ms`);
+    const value = document.createElement("span");
+    value.className = "countup-value";
+    float.append(value);
+    overlay.append(float);
+    animateCount(value, metric.from, metric.to, metric.duration, metric.format);
+  }
+  board.append(overlay);
+  setTimeout(() => overlay.remove(), 2300);
+}
+function playBombExplosion() {
+  const bomb = $("bomb");
+  const fire = $("fireEffect");
+  if (!bomb || !fire) return;
+  bomb.classList.remove("exploding");
+  fire.classList.remove("active");
+  void bomb.offsetWidth;
+  bomb.classList.add("exploding");
+  fire.classList.add("active");
+  setTimeout(() => {
+    bomb.classList.remove("exploding");
+    fire.classList.remove("active");
+  }, 850);
+}
+function animateCount(element, from, to, duration, format) {
+  const started = performance.now();
+  const tick = (now) => {
+    const progress = Math.min(1, (now - started) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    element.textContent = format(from + (to - from) * eased);
+    if (progress < 1) {
+      requestAnimationFrame(tick);
+    } else {
+      element.textContent = format(to);
+    }
+  };
+  requestAnimationFrame(tick);
+}
+function animateLifeImpact(playerId, avatarOnly = false) {
+  const impact = { startedAt: performance.now(), avatarOnly };
+  lifeImpactAnimations.set(playerId, impact);
+  const seat = [...document.querySelectorAll(".player-seat")]
+    .find((item) => item.dataset.playerId === playerId);
+  const targets = avatarOnly
+    ? [seat?.querySelector(".avatar")].filter(Boolean)
+    : [seat?.querySelector(".avatar"), seat?.querySelector(".seat-name")].filter(Boolean);
+  seat?.style.setProperty("--impact-delay", "0s");
+  for (const target of targets) {
+    target.classList.remove("impact-shake");
+    void target.offsetWidth;
+    target.classList.add("impact-shake");
+  }
+  setTimeout(() => {
+    if (lifeImpactAnimations.get(playerId) !== impact) return;
+    lifeImpactAnimations.delete(playerId);
+    const currentSeat = [...document.querySelectorAll(".player-seat")]
+      .find((item) => item.dataset.playerId === playerId);
+    currentSeat?.style.removeProperty("--impact-delay");
+    currentSeat?.querySelector(".avatar")?.classList.remove("impact-shake");
+    if (!avatarOnly) currentSeat?.querySelector(".seat-name")?.classList.remove("impact-shake");
+  }, LIFE_IMPACT_DURATION);
+}
+function animateWrongWord(playerId) {
+  animateAvatarMark(playerId, "wrong");
+}
+function animateLockedWord(playerId) {
+  animateAvatarMark(playerId, "locked");
+}
+function animateCorrectWord(playerId) {
+  animateAvatarMark(playerId, "correct");
+}
+function animateAvatarMark(playerId, type) {
+  if (type === "wrong" || type === "locked") animateLifeImpact(playerId, true);
+  const animation = { startedAt: performance.now(), type };
+  avatarMarkAnimations.set(playerId, animation);
+  const avatar = [...document.querySelectorAll(".player-seat")]
+    .find((seat) => seat.dataset.playerId === playerId)?.querySelector(".avatar");
+  if (avatar) {
+    avatar.querySelector(".wrong-mark, .locked-mark, .correct-mark")?.remove();
+    if (type === "correct") {
+      avatar.classList.add("correct-pulse");
+      avatar.style.setProperty("--correct-pulse-delay", "0s");
+      setTimeout(() => {
+        const currentAvatar = [...document.querySelectorAll(".player-seat")]
+          .find((seat) => seat.dataset.playerId === playerId)?.querySelector(".avatar");
+        currentAvatar?.classList.remove("correct-pulse");
+        currentAvatar?.style.removeProperty("--correct-pulse-delay");
+      }, 500);
+    }
+    const mark = document.createElement("span");
+    mark.className = type === "locked" ? "locked-mark" : type === "correct" ? "correct-mark" : "wrong-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.style.setProperty("--wrong-mark-delay", "0s");
+    if (type === "locked") {
+      mark.innerHTML = `<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg>`;
+    } else if (type === "correct") {
+      mark.innerHTML = `<svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></svg>`;
+    } else mark.textContent = "×";
+    avatar.append(mark);
+  }
+  setTimeout(() => {
+    if (avatarMarkAnimations.get(playerId) !== animation) return;
+    avatarMarkAnimations.delete(playerId);
+    [...document.querySelectorAll(".player-seat")]
+      .find((seat) => seat.dataset.playerId === playerId)?.querySelector(".wrong-mark, .locked-mark, .correct-mark")?.remove();
+  }, 850);
+}
+function renderAlphabet(availableLetters) {
+  const key = availableLetters.join("");
+  if (key === alphabetRenderKey) return;
+  alphabetRenderKey = key;
+  const available = new Set(availableLetters);
+  $("alphabetLetters").innerHTML = ALPHABET.map((letter) =>
+    `<div class="alphabet-letter${available.has(letter) ? "" : " used"}">${letter}</div>`
+  ).join("");
+}
+function renderLocalDraft(value) {
+  if (!roomState || roomState.current !== playerId) return;
+  const seat = document.querySelector(".player-seat.current .seat-word");
+  if (seat) seat.outerHTML = renderSeatWord(value, roomState.syllable, true);
+}
+function renderSeatWord(value, syllable, isCurrent = false, success = null) {
+  const text = String(value ?? "").replace(/\s+/g, " ").slice(0, 44);
+  const shakeLevel = isCurrent ? Math.max(0, Math.min(1, (text.length - 3) / 12)) : 0;
+  const sparkCount = isCurrent ? Math.min(44, text.length) : 0;
+  const sparks = Array.from({ length: sparkCount }, (_, i) => {
+    const left = 3 + ((i * 37 + 19) % 94);
+    const top = 10 + ((i * 29 + 7) % 72);
+    const delay = -(i % 7) * .19;
+    const drift = ((i * 13) % 17) - 8;
+    return `<i style="left:${left}%;top:${top}%;--spark-drift:${drift}px;animation-delay:${delay}s"></i>`;
+  }).join("");
+  const shakeX = .25 + shakeLevel * 2.4;
+  const shakeY = .15 + shakeLevel * 1.5;
+  const shakeAngle = .08 + shakeLevel * 1.1;
+  const shakeDuration = 1.05 - shakeLevel * .58;
+  const successStyle = success ? getWordSuccessStyle(success) : "";
+  const motionStyle = isCurrent || success ? `style="${isCurrent ? `--shake-x:${shakeX}px;--shake-x-negative:-${shakeX}px;--shake-y:${shakeY}px;--shake-y-negative:-${shakeY}px;--shake-angle:${shakeAngle}deg;--shake-angle-negative:-${shakeAngle}deg;--shake-duration:${shakeDuration}s` : ""}${successStyle}"` : "";
+  return `<span class="seat-word${shakeLevel > 0 ? " is-shaking" : ""}${success ? " word-success" : ""}" ${motionStyle}>${sparkCount ? `<span class="word-sparks" aria-hidden="true">${sparks}</span>` : ""}<span class="seat-word-text">${highlightFirstSyllable(text, syllable)}</span></span>`;
+}
+function getWordSuccessStyle(success) {
+  const elapsed = Math.max(0, (performance.now() - success.startedAt) / 1000);
+  return `;--word-success-scale:1.3;--word-success-delay:-${elapsed}s;--word-success-duration:${WORD_SUCCESS_DURATION}ms`;
+}
+function animateSubmittedWord(details) {
+  const success = { wordLength: details.wordLength, startedAt: performance.now() };
+  wordSuccessAnimations.set(details.playerId, success);
+  const word = [...document.querySelectorAll(".player-seat")]
+    .find((seat) => seat.dataset.playerId === details.playerId)?.querySelector(".seat-word");
+  if (word) {
+    word.classList.add("word-success");
+    word.style.cssText += getWordSuccessStyle(success);
+    const shakeLevel = Math.max(0, Math.min(1, (Number(details.wordLength) - 3) / 12));
+    const shakeX = .25 + shakeLevel * 2.4, shakeY = .15 + shakeLevel * 1.5;
+    const shakeAngle = .08 + shakeLevel * 1.1;
+    word.classList.add("is-shaking");
+    word.style.setProperty("--shake-x", `${shakeX}px`);
+    word.style.setProperty("--shake-x-negative", `${-shakeX}px`);
+    word.style.setProperty("--shake-y", `${shakeY}px`);
+    word.style.setProperty("--shake-y-negative", `${-shakeY}px`);
+    word.style.setProperty("--shake-angle", `${shakeAngle}deg`);
+    word.style.setProperty("--shake-angle-negative", `${-shakeAngle}deg`);
+    word.style.setProperty("--shake-duration", `${1.05 - shakeLevel * .58}s`);
+  }
+  setTimeout(() => {
+    if (wordSuccessAnimations.get(details.playerId) === success) wordSuccessAnimations.delete(details.playerId);
+    const currentWord = [...document.querySelectorAll(".player-seat")]
+      .find((seat) => seat.dataset.playerId === details.playerId)?.querySelector(".seat-word");
+    currentWord?.classList.remove("word-success");
+    currentWord?.classList.remove("is-shaking");
+    currentWord?.style.removeProperty("--word-success-overshoot");
+    currentWord?.style.removeProperty("--word-success-angle");
+    currentWord?.style.removeProperty("--word-success-angle-negative");
+    currentWord?.style.removeProperty("--word-success-delay");
+    currentWord?.style.removeProperty("--word-success-duration");
+    currentWord?.style.removeProperty("--shake-x");
+    currentWord?.style.removeProperty("--shake-x-negative");
+    currentWord?.style.removeProperty("--shake-y");
+    currentWord?.style.removeProperty("--shake-y-negative");
+    currentWord?.style.removeProperty("--shake-angle");
+    currentWord?.style.removeProperty("--shake-angle-negative");
+    currentWord?.style.removeProperty("--shake-duration");
+  }, WORD_SUCCESS_DURATION + 30);
+}
+function highlightFirstSyllable(text, syllable) {
+  const value = String(text ?? "");
+  const needle = String(syllable ?? "");
+  if (!needle) return escapeHtml(value);
+  const index = value.toLocaleLowerCase("de-DE").indexOf(needle.toLocaleLowerCase("de-DE"));
+  if (index < 0) return escapeHtml(value);
+  return `${escapeHtml(value.slice(0, index))}<span class="syllable-match">${escapeHtml(value.slice(index, index + needle.length))}</span>${escapeHtml(value.slice(index + needle.length))}`;
+}
+function avatarMarkup(player, className, index, extraContent = "") {
+  const content = player.hasAvatar
+    ? `<img src="/api/avatar?code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(player.id)}" alt="" loading="lazy">`
+    : escapeHtml(player.name.charAt(0).toUpperCase());
+  return `<div class="${className}" style="color:${COLORS[index % COLORS.length]}">${content}${extraContent}</div>`;
+}
+function linkifyChatText(value) {
+  return String(value).split(/(https?:\/\/[^\s]+)/gi).map((part) => {
+    if (!/^https?:\/\//i.test(part)) return escapeHtml(part);
+    let url = part, trailing = "";
+    while (/[.,!?;:)\]]$/.test(url)) { trailing = url.slice(-1) + trailing; url = url.slice(0, -1); }
+    try {
+      const safeUrl = new URL(url);
+      if (!/^https?:$/.test(safeUrl.protocol)) return escapeHtml(part);
+      return `<a href="${escapeHtml(safeUrl.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>${escapeHtml(trailing)}`;
+    } catch { return escapeHtml(part); }
+  }).join("");
+}
+function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]); }
