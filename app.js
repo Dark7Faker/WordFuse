@@ -6,6 +6,7 @@ let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alpha
 const wordSuccessAnimations = new Map();
 const lifeImpactAnimations = new Map();
 const avatarMarkAnimations = new Map();
+const eliminationFadeAnimations = new Map();
 const WORD_SUCCESS_DURATION = 400;
 const LIFE_IMPACT_DURATION = 620;
 const effectSounds = {
@@ -272,6 +273,8 @@ function render(state) {
   if (currentGameId === null) currentGameId = nextGameId;
   else if (nextGameId !== currentGameId) {
     currentGameId = nextGameId;
+    avatarMarkAnimations.clear();
+    eliminationFadeAnimations.clear();
     localLetters = [...ALPHABET];
     letterCycle = 0;
     alphabetRenderKey = "";
@@ -329,8 +332,16 @@ function render(state) {
   $("wordForm").classList.toggle("inactive", !mine);
   if (gainedTurn) requestAnimationFrame(() => $("wordInput").focus());
   isMyTurn = mine;
+  for (const lostPlayerId of lostLifePlayers) {
+    if (state.players.find((player) => player.id === lostPlayerId)?.lives === 0) {
+      eliminationFadeAnimations.set(lostPlayerId, { startedAt: performance.now() });
+    }
+  }
   renderSeats(state.players, active?.id, state.syllable);
-  for (const lostPlayerId of lostLifePlayers) animateLifeImpact(lostPlayerId);
+  for (const lostPlayerId of lostLifePlayers) {
+    const lostPlayer = state.players.find((player) => player.id === lostPlayerId);
+    animateLifeLost(lostPlayerId, lostPlayer?.lives === 0);
+  }
   for (const wrongPlayerId of wrongWordPlayers) animateWrongWord(wrongPlayerId);
   for (const lockedPlayerId of lockedWordPlayers) animateLockedWord(lockedPlayerId);
   for (const correctPlayerId of correctWordPlayers) animateCorrectWord(correctPlayerId);
@@ -405,19 +416,32 @@ function renderSeats(players, currentId, currentSyllable) {
     const impactDelay = impactActive ? `;--impact-delay:-${impactElapsed / 1000}s` : "";
     const avatarMark = avatarMarkAnimations.get(p.id);
     const markElapsed = avatarMark ? performance.now() - avatarMark.startedAt : Infinity;
-    const markActive = avatarMark && markElapsed < 850;
+    const markActive = avatarMark && (avatarMark.persistent || markElapsed < 850);
     if (avatarMark && !markActive) avatarMarkAnimations.delete(p.id);
     const correctPulseClass = markActive && avatarMark.type === "correct" ? " correct-pulse" : "";
     const correctPulseDelay = correctPulseClass ? `;--correct-pulse-delay:-${markElapsed / 1000}s` : "";
     const markStyle = `style="--wrong-mark-delay:-${markElapsed / 1000}s"`;
+    const eliminationFade = eliminationFadeAnimations.get(p.id);
+    const eliminationElapsed = eliminationFade ? performance.now() - eliminationFade.startedAt : Infinity;
+    const eliminationFading = p.lives === 0 && eliminationFade && eliminationElapsed < 700;
+    if (eliminationFade && !eliminationFading) eliminationFadeAnimations.delete(p.id);
+    const eliminatedClass = p.lives === 0
+      ? ` eliminated${eliminationFading ? " elimination-fade" : ""}`
+      : "";
+    const eliminatedSeatClass = p.lives === 0
+      ? ` eliminated-player${eliminationFading ? " elimination-fade" : ""}`
+      : "";
+    const eliminationDelay = eliminationFading ? `;--elimination-delay:-${eliminationElapsed}ms` : "";
     const markHtml = markActive
       ? avatarMark.type === "locked"
         ? `<span class="locked-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg></span>`
         : avatarMark.type === "correct"
           ? `<span class="correct-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></svg></span>`
-          : `<span class="wrong-mark" ${markStyle} aria-hidden="true">×</span>`
+          : avatarMark.type === "skull"
+            ? `<span class="skull-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg></span>`
+            : `<span class="wrong-mark" ${markStyle} aria-hidden="true">×</span>`
       : "";
-    return `<div class="player-seat${p.id === currentId ? " current" : ""}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
+    return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}${eliminationDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}${eliminatedClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
   }).join("");
 
 }
@@ -587,20 +611,24 @@ function animateLifeImpact(playerId, avatarOnly = false) {
 function animateWrongWord(playerId) {
   animateAvatarMark(playerId, "wrong");
 }
+function animateLifeLost(playerId, allLivesLost) {
+  animateLifeImpact(playerId);
+  animateAvatarMark(playerId, "skull", allLivesLost);
+}
 function animateLockedWord(playerId) {
   animateAvatarMark(playerId, "locked");
 }
 function animateCorrectWord(playerId) {
   animateAvatarMark(playerId, "correct");
 }
-function animateAvatarMark(playerId, type) {
+function animateAvatarMark(playerId, type, persistent = false) {
   if (type === "wrong" || type === "locked") animateLifeImpact(playerId, true);
-  const animation = { startedAt: performance.now(), type };
+  const animation = { startedAt: performance.now(), type, persistent };
   avatarMarkAnimations.set(playerId, animation);
   const avatar = [...document.querySelectorAll(".player-seat")]
     .find((seat) => seat.dataset.playerId === playerId)?.querySelector(".avatar");
   if (avatar) {
-    avatar.querySelector(".wrong-mark, .locked-mark, .correct-mark")?.remove();
+    avatar.querySelector(".wrong-mark, .locked-mark, .correct-mark, .skull-mark")?.remove();
     if (type === "correct") {
       avatar.classList.add("correct-pulse");
       avatar.style.setProperty("--correct-pulse-delay", "0s");
@@ -612,21 +640,24 @@ function animateAvatarMark(playerId, type) {
       }, 500);
     }
     const mark = document.createElement("span");
-    mark.className = type === "locked" ? "locked-mark" : type === "correct" ? "correct-mark" : "wrong-mark";
+    mark.className = type === "locked" ? "locked-mark" : type === "correct" ? "correct-mark" : type === "skull" ? "skull-mark" : "wrong-mark";
     mark.setAttribute("aria-hidden", "true");
     mark.style.setProperty("--wrong-mark-delay", "0s");
     if (type === "locked") {
       mark.innerHTML = `<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg>`;
     } else if (type === "correct") {
       mark.innerHTML = `<svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></svg>`;
+    } else if (type === "skull") {
+      mark.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg>`;
     } else mark.textContent = "×";
     avatar.append(mark);
   }
   setTimeout(() => {
     if (avatarMarkAnimations.get(playerId) !== animation) return;
+    if (animation.persistent) return;
     avatarMarkAnimations.delete(playerId);
     [...document.querySelectorAll(".player-seat")]
-      .find((seat) => seat.dataset.playerId === playerId)?.querySelector(".wrong-mark, .locked-mark, .correct-mark")?.remove();
+      .find((seat) => seat.dataset.playerId === playerId)?.querySelector(".wrong-mark, .locked-mark, .correct-mark, .skull-mark")?.remove();
   }, 850);
 }
 function renderAlphabet(availableLetters) {
@@ -717,7 +748,7 @@ function highlightFirstSyllable(text, syllable) {
 function avatarMarkup(player, className, index, extraContent = "") {
   const content = player.hasAvatar
     ? `<img src="/api/avatar?code=${encodeURIComponent(code)}&playerId=${encodeURIComponent(player.id)}" alt="" loading="lazy">`
-    : escapeHtml(player.name.charAt(0).toUpperCase());
+    : `<span class="avatar-initial">${escapeHtml(player.name.charAt(0).toUpperCase())}</span>`;
   return `<div class="${className}" style="color:${COLORS[index % COLORS.length]}">${content}${extraContent}</div>`;
 }
 function linkifyChatText(value) {
