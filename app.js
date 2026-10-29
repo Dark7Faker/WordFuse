@@ -102,6 +102,11 @@ $("brandHome").onclick = async (event) => {
   code = ""; playerId = ""; stateRevision = -1;
   location.assign("/");
 };
+window.addEventListener("pagehide", () => {
+  if (!code || !playerId) return;
+  const payload = new Blob([JSON.stringify({ code, playerId })], { type: "application/json" });
+  navigator.sendBeacon("/api/leave", payload);
+});
 $("removeAvatar").onclick = () => { playerAvatar = ""; $("avatarFile").value = ""; $("avatarError").textContent = ""; updateAvatarPreview(); };
 $("avatarFile").addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
@@ -249,7 +254,8 @@ async function poll() {
   try {
     const revisionQuery = stateRevision < 0 ? "" : `&since=${stateRevision}`;
     const eventQuery = `&eventSince=${Math.max(0, lastSoundEventId)}`;
-    const response = await fetch(`/api/state?code=${encodeURIComponent(code)}${revisionQuery}${eventQuery}`, { cache: "no-store" });
+    const playerQuery = `&playerId=${encodeURIComponent(playerId)}`;
+    const response = await fetch(`/api/state?code=${encodeURIComponent(code)}${playerQuery}${revisionQuery}${eventQuery}`, { cache: "no-store" });
     if (!response.ok) throw new Error("Die Verbindung zum Raum ist verloren gegangen.");
     const state = await response.json();
     stateRevision = state.revision ?? stateRevision;

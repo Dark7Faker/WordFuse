@@ -537,3 +537,4 @@
   .game-actions .room-share strong{font-size:10px;margin-inline:3px}
   .chat-form .chat-image-button{height:auto}
 }
+.brand-mark{display:block;width:48px;height:48px;flex:0 0 48px;object-fit:contain;border-radius:0;background:none;color:inherit;transform:none}

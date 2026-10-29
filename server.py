@@ -19,6 +19,7 @@ SYLLABLES = [line.strip() for line in (ROOT / "data/syllables23.txt").open(encod
 MAX_LIVES = 5
 MAX_CHAT_WORDS = 200
 MAX_CHAT_CHARS = 10000
+PLAYER_OFFLINE_SECONDS = 10
 ROOMS: dict[str, dict] = {}
 LOCK = threading.RLock()
 ROOM_CHANGED = threading.Condition(LOCK)
@@ -63,11 +64,17 @@ def parse_avatar(value):
 
 
 def finish_round(room, winner):
+    winner_name = winner["name"] if winner else None
+    cutoff = time.time() - PLAYER_OFFLINE_SECONDS
+    room["players"] = [p for p in room["players"]
+                       if p.get("last_seen", time.time()) >= cutoff]
     room["phase"] = "lobby"
-    room["winner"] = winner["name"] if winner else None
+    room["winner"] = winner_name
     room["current"] = None
     room["deadline"] = 0
     room["turn"] = 0
+    if not room["players"]:
+        ROOMS.pop(room["code"], None)
     notify_room(room)
 
 
@@ -203,10 +210,14 @@ class Handler(SimpleHTTPRequestHandler):
                 room = ROOMS.get(code)
                 if not room:
                     return self.send_json({"error": "Raum nicht gefunden"}, 404)
+                player_id = query.get("playerId", "")
+                player = next((p for p in room["players"] if p["id"] == player_id), None)
+                if player:
+                    player["last_seen"] = time.time()
                 since = query.get("since")
                 if since is not None and int(since) == room.get("revision", 0):
                     remaining = max(0, room.get("deadline", 0) - time.time()) if room["phase"] == "playing" else 20
-                    ROOM_CHANGED.wait(timeout=min(20, remaining) if remaining else 0)
+                    ROOM_CHANGED.wait(timeout=min(5, remaining) if remaining else 0)
                     room = ROOMS.get(code)
                     if not room:
                         return self.send_json({"error": "Raum nicht gefunden"}, 404)
@@ -226,7 +237,7 @@ class Handler(SimpleHTTPRequestHandler):
                     while code in ROOMS:
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
-                    player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None}
+                    player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
                     ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}}
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
@@ -259,7 +270,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if any(p["name"].casefold() == name.casefold() for p in room["players"]):
                         return self.send_json({"error": "Dieser Name ist bereits vergeben."}, 400)
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
-                    player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None}
+                    player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
                     room["players"].append(player)
                     notify_room(room)
                     return self.send_json({"code": code, "playerId": player["id"]})
