@@ -57,7 +57,10 @@ function syncTicking(state) {
     tickingSound.play().catch(() => { activeTickTurn = null; });
   }
 }
-function formatScore(value) { return new Intl.NumberFormat("de-DE").format(Number(value) || 0); }
+function formatScore(value, exact = false) {
+  const score = Number(value) || 0;
+  return new Intl.NumberFormat("de-DE").format(exact ? Math.round(score) : Math.round(score / 100) * 100);
+}
 function formatSeconds(value) { return Number(value).toFixed(1).replace(".", ","); }
 function willEarnLife(word) {
   const lives = roomState?.players.find((player) => player.id === playerId)?.lives || 0;
@@ -490,7 +493,7 @@ function animateProfileScore(details) {
     const progress = Math.min(1, (now - started) / duration);
     const eased = 1 - Math.pow(1 - progress, 3);
     const current = findScore();
-    if (current) current.textContent = formatScore(Math.round(details.scoreBefore + (details.scoreAfter - details.scoreBefore) * eased));
+    if (current) current.textContent = formatScore(details.scoreBefore + (details.scoreAfter - details.scoreBefore) * eased, true);
     if (progress < 1) {
       requestAnimationFrame(tick);
     } else if (current) {

@@ -340,7 +340,8 @@ class Handler(SimpleHTTPRequestHandler):
                     combo_used = max(1, player.get("combo", 1))
                     word_length = len(word)
                     combo_factor = 1 + 0.08 * (combo_used - 1)
-                    score_gain = round((word_length ** 2) * 10 * combo_factor * speed_factor)
+                    raw_score_gain = (word_length ** 2) * 10 * combo_factor * speed_factor
+                    score_gain = max(100, int((raw_score_gain + 50) // 100) * 100)
                     score_before = player.get("score", 0)
                     player["score"] = score_before + score_gain
                     player["combo"] = combo_used + 1
