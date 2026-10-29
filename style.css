@@ -298,7 +298,8 @@
 .alphabet-letters{position:absolute;z-index:7;left:8px;top:10px;bottom:10px;width:26px;display:flex;flex-direction:column;gap:3px;pointer-events:none}
 .alphabet-letter{flex:1;min-height:0;display:grid;place-items:center;border:1px solid #42454f;border-radius:4px;background:#22252f;color:#eef0e7;font:clamp(7px,.85vw,11px) var(--mono);line-height:1}
 .alphabet-letter.used{border-color:#242630;background:#11131a;color:#484a54}
-.seat-lives{align-self:center;text-align:center;white-space:nowrap}
+.seat-lives{align-self:center;text-align:center;white-space:nowrap;height:1.2em;line-height:1.2;flex:0 0 1.2em}
+.seat-lives:empty{visibility:hidden}
 @media(max-width:790px){.board{width:calc(100% - 40px);margin-left:40px}.alphabet-letters{left:6px;width:24px;gap:2px}.alphabet-letter{font-size:clamp(7px,1.2vh,10px)}}
 .board-panel>.word-form{transform:translateX(20px)}
 
@@ -511,13 +512,16 @@
 .player-seat .avatar.impact-shake{animation:profileLifeImpact .58s cubic-bezier(.25,.75,.35,1) var(--impact-delay,0s) both}
 .player-seat .seat-name.impact-shake{animation:profileLifeImpact .58s cubic-bezier(.25,.75,.35,1) var(--impact-delay,0s) both}
 @keyframes profileLifeImpact{0%,100%{transform:translateX(0) rotate(0)}12%{transform:translateX(-7px) rotate(-6deg)}25%{transform:translateX(8px) rotate(6deg)}39%{transform:translateX(-6px) rotate(-4deg)}54%{transform:translateX(4px) rotate(3deg)}70%{transform:translateX(-3px) rotate(-2deg)}85%{transform:translateX(1px) rotate(.5deg)}}
+.player-seat .avatar{position:relative}
 .player-seat .avatar .wrong-mark,.player-seat .avatar .locked-mark,.player-seat .avatar .correct-mark{position:absolute;z-index:5;inset:-8%;display:grid;place-items:center;color:#ff3658;font:900 1.55em/1 var(--display);text-shadow:0 0 4px #fff,0 0 10px #ff244f,0 0 24px #ff1748,0 0 38px #ed0038;opacity:0;transform:scale(.15) rotate(-150deg);pointer-events:none;animation:wrongMark .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
+.player-seat .avatar .wrong-mark{inset:auto;left:50%;top:46%;font-size:3em;line-height:1;text-align:center;animation:wrongMarkCentered .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
 .player-seat .avatar .locked-mark svg{width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #ff244f) drop-shadow(0 0 12px #ff1748)}
 .player-seat .avatar .correct-mark{color:#54ff91;text-shadow:0 0 4px #d5ffe2,0 0 10px #42ff82,0 0 24px #00d95b,0 0 38px #00a843}
 .player-seat .avatar .correct-mark svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #42ff82) drop-shadow(0 0 12px #00d95b)}
 .player-seat .avatar.correct-pulse{animation:correctAvatarPulse .48s ease-in-out var(--correct-pulse-delay,0s) both}
 @keyframes correctAvatarPulse{0%,100%{transform:scale(1)}42%{transform:scale(1.16)}68%{transform:scale(1.08)}}
 @keyframes wrongMark{0%{opacity:0;transform:scale(.15) rotate(-150deg)}68%{opacity:1;transform:scale(1.3) rotate(16deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+@keyframes wrongMarkCentered{0%{opacity:0;transform:translate(-50%,-50%) scale(.15) rotate(-150deg)}68%{opacity:1;transform:translate(-50%,-50%) scale(1.3) rotate(16deg)}100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}}
 @media(max-width:520px){#board .player-seat .seat-word-text{max-width:76vw}}
 
 /* Groessere und gleich gewichtete Beschriftungen in der Kopfzeile. */
