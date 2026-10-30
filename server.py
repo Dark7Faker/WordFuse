@@ -18,7 +18,7 @@ SYLLABLES = [line.strip() for line in (ROOT / "data/syllables23.txt").open(encod
              if line.strip()]
 SYLLABLE_DIFFICULTIES = {"easy": 100, "medium": 200, "hard": 300, "extreme": 400}
 DEFAULT_SYLLABLE_SETTINGS = {"mode": "static", "difficulty": "easy", "additionsPerTurn": 1, "noRepeat": False}
-MAX_LIVES = 5
+DEFAULT_LIFE_SETTINGS = {"noNewLives": False, "startLives": 3, "maxLives": 5}
 MAX_CHAT_WORDS = 200
 MAX_CHAT_CHARS = 10000
 PLAYER_OFFLINE_SECONDS = 10
@@ -76,6 +76,7 @@ def finish_round(room, winner):
     room["deadline"] = 0
     room["turn"] = 0
     room["round_syllables"] = None
+    room["round_life_settings"] = None
     if not room["players"]:
         ROOMS.pop(room["code"], None)
     notify_room(room)
@@ -142,9 +143,10 @@ def begin_game(room):
     room["round_syllables"] = {"mode": settings.get("mode", "static"), "additions_per_turn": settings.get("additionsPerTurn", 1),
                                "no_repeat": bool(settings.get("noRepeat")), "pool": SYLLABLES[:initial_count],
                                "reserve": SYLLABLES[initial_count:], "used": []}
+    room["round_life_settings"] = dict(room.get("life_settings", DEFAULT_LIFE_SETTINGS))
     room["turn"] = 0
     for player in room["players"]:
-        player["lives"] = 3
+        player["lives"] = room["round_life_settings"]["startLives"]
         player["score"] = 0
         player["combo"] = 1
         player["life_rewards"] = 0
@@ -181,7 +183,9 @@ def public_room(room, event_since=0):
             "soundEventId": room.get("sound_event_id", 0),
             "soundEvents": [event for event in room.get("sound_events", []) if event["id"] > event_since],
             "chat": room["chat"][-40:], "usedCount": len(room.get("used", [])),
-            "syllableSettings": dict(room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS))}
+            "syllableSettings": dict(room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)),
+            "lifeSettings": dict(room.get("life_settings", DEFAULT_LIFE_SETTINGS)),
+            "roundLifeSettings": dict(room.get("round_life_settings") or room.get("life_settings", DEFAULT_LIFE_SETTINGS))}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -274,7 +278,7 @@ class Handler(SimpleHTTPRequestHandler):
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
-                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "round_syllables": None}
+                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "round_syllables": None, "round_life_settings": None}
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
                 room = ROOMS.get(code)
@@ -286,6 +290,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if not player or room["players"][0]["id"] != player_id:
                         return self.send_json({"error": "Nur der Host kann die Einstellungen ändern."}, 403)
                     settings = body.get("syllableSettings", {})
+                    life_settings = body.get("lifeSettings", room.get("life_settings", DEFAULT_LIFE_SETTINGS))
                     mode = str(settings.get("mode", "static"))
                     difficulty = str(settings.get("difficulty", "easy"))
                     if mode not in {"static", "dynamic"} or difficulty not in SYLLABLE_DIFFICULTIES:
@@ -296,8 +301,17 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.send_json({"error": "Neue Silben pro Zug muss eine Zahl sein."}, 400)
                     if not 1 <= additions <= 10000:
                         return self.send_json({"error": "Neue Silben pro Zug muss zwischen 1 und 10.000 liegen."}, 400)
+                    try:
+                        start_lives = int(life_settings.get("startLives", 3))
+                        max_lives = int(life_settings.get("maxLives", 5))
+                    except (ValueError, TypeError):
+                        return self.send_json({"error": "Startleben und Maximallleben müssen Zahlen sein."}, 400)
+                    if not 1 <= start_lives <= 10 or not start_lives <= max_lives <= 10:
+                        return self.send_json({"error": "Das Maximum muss mindestens den Startleben entsprechen und darf höchstens 10 sein."}, 400)
                     room["syllable_settings"] = {"mode": mode, "difficulty": difficulty,
                                                  "additionsPerTurn": additions, "noRepeat": bool(settings.get("noRepeat", False))}
+                    room["life_settings"] = {"noNewLives": bool(life_settings.get("noNewLives", False)),
+                                              "startLives": start_lives, "maxLives": max_lives}
                     notify_room(room)
                     return self.send_json({"ok": True, "syllableSettings": room["syllable_settings"]})
                 if self.path == "/api/leave":
@@ -338,14 +352,17 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.path == "/api/life":
                     if not player or player["lives"] <= 0:
                         return self.send_json({"error": "Der Spieler ist nicht mehr im Spiel."}, 403)
+                    life_settings = room.get("round_life_settings") or room.get("life_settings", DEFAULT_LIFE_SETTINGS)
                     reward_id = int(body.get("rewardId", 0))
                     claimed = player.get("life_rewards", 0)
+                    if life_settings.get("noNewLives"):
+                        return self.send_json({"ok": True, "lives": player["lives"], "lifeRewards": claimed, "disabled": True})
                     if reward_id <= claimed:
                         return self.send_json({"ok": True, "lives": player["lives"], "lifeRewards": claimed})
                     if reward_id != claimed + 1:
                         return self.send_json({"error": "Die Lebensbelohnung ist nicht gültig."}, 409)
                     player["life_rewards"] = reward_id
-                    player["lives"] = min(MAX_LIVES, player["lives"] + 1)
+                    player["lives"] = min(life_settings["maxLives"], player["lives"] + 1)
                     notify_room(room)
                     return self.send_json({"ok": True, "lives": player["lives"], "lifeRewards": reward_id})
                 if self.path == "/api/typing":
@@ -401,7 +418,8 @@ class Handler(SimpleHTTPRequestHandler):
                     score_before = player.get("score", 0)
                     player["score"] = score_before + score_gain
                     player["combo"] = combo_used + 1
-                    earned_life = bool(body.get("lifeEarned")) and player["lives"] < MAX_LIVES
+                    life_settings = room.get("round_life_settings") or room.get("life_settings", DEFAULT_LIFE_SETTINGS)
+                    earned_life = bool(body.get("lifeEarned")) and not life_settings.get("noNewLives") and player["lives"] < life_settings["maxLives"]
                     emit_sound(room, "getlive" if earned_life else "won", {
                         "playerId": player_id, "wordLength": word_length,
                         "elapsedSeconds": round(elapsed, 2), "points": score_gain,

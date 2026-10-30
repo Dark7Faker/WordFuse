@@ -70,7 +70,8 @@ function formatScore(value, exact = false) {
 function formatSeconds(value) { return Number(value).toFixed(1).replace(".", ","); }
 function willEarnLife(word) {
   const lives = roomState?.players.find((player) => player.id === playerId)?.lives || 0;
-  if (!localLetters.length || lives >= 5) return false;
+  const lifeRules = roomState?.roundLifeSettings || roomState?.lifeSettings || {};
+  if (lifeRules.noNewLives || !localLetters.length || lives >= (lifeRules.maxLives || 5)) return false;
   const used = new Set([...word.toLocaleUpperCase("de-DE")]);
   return localLetters.every((letter) => used.has(letter));
 }
@@ -216,6 +217,11 @@ function syncSyllableSettings(settings, isHost) {
     $("syllableDifficulty").value = settings.difficulty || "easy";
     $("syllablesPerTurn").value = settings.additionsPerTurn || 1;
     $("syllableNoRepeat").checked = Boolean(settings.noRepeat);
+    const lifeSettings = roomState?.lifeSettings || {};
+    $("lifeNoNewLives").checked = Boolean(lifeSettings.noNewLives);
+    $("startLives").value = lifeSettings.startLives || 3;
+    $("maxLives").value = lifeSettings.maxLives || 5;
+    $("maxLives").min = String(lifeSettings.startLives || 3);
     $("settingsSaveStatus").textContent = "";
   }
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
@@ -228,6 +234,43 @@ function readSyllableSettingsForm() {
     noRepeat: $("syllableNoRepeat").checked
   };
 }
+function readLifeSettingsForm() {
+  return {
+    noNewLives: $("lifeNoNewLives").checked,
+    startLives: Number($("startLives").value),
+    maxLives: Number($("maxLives").value)
+  };
+}
+function lifeSettingsInputsValid() {
+  const start = Number($("startLives").value);
+  const max = Number($("maxLives").value);
+  return Number.isInteger(start) && start >= 1 && start <= 10
+    && Number.isInteger(max) && max >= start && max <= 10;
+}
+function normalizeLifeSettingsInputs() {
+  const startInput = $("startLives"), maxInput = $("maxLives");
+  const rawStart = Number(startInput.value);
+  const start = Number.isFinite(rawStart) && startInput.value.trim() !== ""
+    ? Math.min(10, Math.max(1, Math.round(rawStart)))
+    : 1;
+  const rawMax = Number(maxInput.value);
+  const max = Number.isFinite(rawMax) && maxInput.value.trim() !== ""
+    ? Math.min(10, Math.max(start, Math.round(rawMax)))
+    : start;
+  const changed = startInput.value !== String(start) || maxInput.value !== String(max);
+  startInput.value = String(start);
+  maxInput.value = String(max);
+  maxInput.min = String(start);
+  return changed;
+}
+function finishLifeSettingsEdit() {
+  const corrected = normalizeLifeSettingsInputs();
+  if (corrected) markSyllableSettingsDirty();
+  else if (syllableSettingsDirty && lifeSettingsInputsValid()) {
+    clearTimeout(syllableSettingsSaveTimer);
+    syllableSettingsSaveTimer = setTimeout(() => saveSyllableSettingsNow().catch(() => {}), 80);
+  }
+}
 async function saveSyllableSettingsNow() {
   clearTimeout(syllableSettingsSaveTimer);
   syllableSettingsSaveTimer = null;
@@ -235,7 +278,7 @@ async function saveSyllableSettingsNow() {
   if (!syllableSettingsDirty) return;
   const version = syllableSettingsEditVersion;
   $("settingsSaveStatus").textContent = "Speichere …";
-  const savePromise = request("settings", { code, playerId, syllableSettings: readSyllableSettingsForm() })
+  const savePromise = request("settings", { code, playerId, syllableSettings: readSyllableSettingsForm(), lifeSettings: readLifeSettingsForm() })
     .then(() => {
       if (version === syllableSettingsEditVersion) {
         syllableSettingsDirty = false;
@@ -257,10 +300,19 @@ function markSyllableSettingsDirty() {
   $("settingsSaveStatus").textContent = "Änderung erkannt · wird gespeichert …";
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
   clearTimeout(syllableSettingsSaveTimer);
-  syllableSettingsSaveTimer = setTimeout(() => saveSyllableSettingsNow().catch(() => {}), 350);
+  syllableSettingsSaveTimer = setTimeout(() => {
+    if (!lifeSettingsInputsValid() && [$("startLives"), $("maxLives")].includes(document.activeElement)) {
+      $("settingsSaveStatus").textContent = "Wird nach Verlassen des Lebensfelds gespeichert";
+      return;
+    }
+    if (!lifeSettingsInputsValid()) normalizeLifeSettingsInputs();
+    saveSyllableSettingsNow().catch(() => {});
+  }, 350);
 }
 $("syllableSettingsForm").addEventListener("input", markSyllableSettingsDirty);
 $("syllableSettingsForm").addEventListener("change", markSyllableSettingsDirty);
+$("startLives").addEventListener("blur", finishLifeSettingsEdit);
+$("maxLives").addEventListener("blur", finishLifeSettingsEdit);
 $("syllableSettingsForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   saveSyllableSettingsNow().catch(() => {});
@@ -424,6 +476,9 @@ function render(state) {
   const isHost = state.players[0]?.id === playerId;
   $("openSettings").classList.toggle("hidden", !isHost);
   syncSyllableSettings(state.syllableSettings, isHost);
+  const lifeRules = state.phase === "playing" ? state.roundLifeSettings : state.lifeSettings;
+  const noNewLives = Boolean(lifeRules?.noNewLives);
+  $("alphabetLetters").classList.toggle("hidden", noNewLives);
   if (!isHost && !settingsBackdrop.classList.contains("hidden")) {
     settingsBackdrop.classList.add("hidden");
     settingsBackdrop.setAttribute("aria-hidden", "true");
@@ -458,7 +513,7 @@ function render(state) {
     showScoreAnimation(scoreEvent);
   }
   const mineState = state.players.find((p) => p.id === playerId);
-  if (mineState) {
+  if (mineState && !noNewLives) {
     const earned = Number(mineState.lifeRewards || 0);
     if (earned > letterCycle) { letterCycle = earned; saveAlphabetProgress(); }
     if (earned < letterCycle) claimLifeReward(earned + 1);
@@ -650,6 +705,7 @@ function saveAlphabetProgress() {
   try { localStorage.setItem(alphabetStorageKey, JSON.stringify({ remaining: localLetters, cycle: letterCycle })); } catch { }
 }
 function consumeLocalLetters(word) {
+  if (roomState?.roundLifeSettings?.noNewLives) return;
   const used = new Set([...word.toLocaleUpperCase("de-DE")]);
   localLetters = localLetters.filter((letter) => !used.has(letter));
   if (localLetters.length === 0) {
@@ -661,6 +717,7 @@ function consumeLocalLetters(word) {
   renderAlphabet(localLetters);
 }
 function claimLifeReward(rewardId) {
+  if (roomState?.roundLifeSettings?.noNewLives) return;
   if (lifeRewardInFlight) return;
   lifeRewardInFlight = true;
   request("life", { code, playerId, rewardId }).then(() => poll()).catch(() => {
