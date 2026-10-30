@@ -337,7 +337,7 @@ function render(state) {
   const isHost = state.players[0]?.id === playerId;
   $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby");
   $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby");
-  $("startButtonBottom").classList.toggle("hidden", state.phase !== "lobby" || !state.players.length || !isHost);
+  $("startButtonBottom").classList.toggle("hidden", state.phase !== "lobby" || state.players.length < 2 || !isHost);
   $("wordInput").disabled = !mine;
   $("wordForm").classList.toggle("inactive", !mine);
   if (gainedTurn) requestAnimationFrame(() => $("wordInput").focus());
@@ -367,7 +367,7 @@ function render(state) {
     if (earned < letterCycle) claimLifeReward(earned + 1);
   }
   renderAlphabet(localLetters);
-  $("playersList").innerHTML = state.players.map((p, i) => `<div class="player-row">${avatarMarkup(p, "mini-avatar", i)}<div class="player-info"><span class="player-name${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${p.id === state.players[0]?.id ? "<small>Host</small>" : ""}<small class="player-score">${formatScore(p.score)}</small></div></div>`).join("");
+  $("playersList").innerHTML = state.players.map((p, i) => `<div class="player-row">${avatarMarkup(p, "mini-avatar", i)}<div class="player-info"><div class="player-heading"><span class="player-name${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${p.id === state.players[0]?.id ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score">${formatScore(p.score)}</small></div></div>`).join("");
   const latestChat = state.chat[state.chat.length - 1];
   const latestChatKey = latestChat ? `${latestChat.at}:${latestChat.name}:${latestChat.imageId || ""}` : "";
   if (state.chat.length !== previousChatCount || latestChatKey !== previousChatKey) { const box = $("chatMessages"); box.innerHTML = state.chat.map((item) => `<div class="chat-message"><strong>${escapeHtml(item.name)}</strong>${item.message ? `<p>${linkifyChatText(item.message)}</p>` : ""}${item.imageId ? `<img class="chat-image" src="/api/chat-image?code=${encodeURIComponent(code)}&imageId=${encodeURIComponent(item.imageId)}" alt="Bild von ${escapeHtml(item.name)}" loading="lazy">` : ""}</div>`).join(""); box.scrollTop = box.scrollHeight; previousChatCount = state.chat.length; previousChatKey = latestChatKey; }
