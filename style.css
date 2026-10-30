@@ -618,6 +618,12 @@ body{background-color:#080d1d;background-image:url("assets/dark-starry-sky-stars
 /* Raum-Button und schmales, transparentes Einstellungsfenster. */
 .room-settings-button{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;padding:0;border:1px solid rgba(185,190,205,.27);border-radius:8px;background:rgba(148,154,170,.09);color:#9a9da7;cursor:pointer;transition:background .18s,border-color .18s,box-shadow .18s}
 .player-count{display:none!important}
+.room-settings-button{border-color:rgba(180,190,210,.58);box-shadow:0 0 5px rgba(180,190,210,.2),inset 0 0 7px rgba(180,190,210,.08)}
+.chat-card .chat-form .chat-image-button{border-color:rgba(45,220,255,.8);box-shadow:inset 0 0 8px rgba(30,211,255,.14),0 0 6px rgba(30,211,255,.38),0 0 13px rgba(30,211,255,.16);color:#8cefff}
+.chat-card .chat-form input{border-color:rgba(45,220,255,.62);box-shadow:inset 0 0 8px rgba(30,211,255,.08),0 0 5px rgba(30,211,255,.2);transition:border-color .18s,box-shadow .18s}
+.chat-card .chat-form input:focus{border-color:rgba(92,235,255,.95);box-shadow:inset 0 0 10px rgba(30,211,255,.12),0 0 7px rgba(30,211,255,.55),0 0 15px rgba(30,211,255,.24)}
+.chat-card .chat-form button[type="submit"]{border:1px solid rgba(125,255,158,.95);background:linear-gradient(145deg,#b6ff8a,#43fa75 55%,#13cd64);color:#092414;text-shadow:0 0 5px rgba(228,255,229,.9);box-shadow:inset 0 0 8px rgba(239,255,225,.58),0 0 7px rgba(67,255,119,.78),0 0 17px rgba(38,255,104,.4)}
+.chat-card .chat-form button[type="submit"]:hover{background:linear-gradient(145deg,#d0ff9c,#68ff8c 55%,#2ee47a);box-shadow:inset 0 0 10px rgba(255,255,235,.8),0 0 10px rgba(67,255,119,.95),0 0 23px rgba(38,255,104,.58)}
 .room-settings-button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .room-settings-button:hover{color:#b4b7c1;border-color:rgba(185,190,205,.48);background:rgba(148,154,170,.16);box-shadow:0 0 10px rgba(160,170,190,.12)}
 .settings-backdrop{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;padding:3vh 16px;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
