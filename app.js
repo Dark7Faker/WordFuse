@@ -539,15 +539,11 @@ function render(state) {
   if (gainedTurn) typingSequence = 0;
   $("syllable").textContent = state.syllable || "···";
   const isHost = state.players[0]?.id === playerId;
-  $("openSettings").classList.toggle("hidden", !isHost);
+  $("openSettings").classList.remove("hidden");
   syncSyllableSettings(state.syllableSettings, isHost);
   const lifeRules = state.phase === "playing" ? state.roundLifeSettings : state.lifeSettings;
   const noNewLives = Boolean(lifeRules?.noNewLives);
   $("alphabetLetters").classList.toggle("hidden", noNewLives);
-  if (!isHost && !settingsBackdrop.classList.contains("hidden")) {
-    settingsBackdrop.classList.add("hidden");
-    settingsBackdrop.setAttribute("aria-hidden", "true");
-  }
   $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby");
   $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby");
   $("startButtonBottom").classList.toggle("hidden", state.phase !== "lobby" || state.players.length < 2 || !isHost);
