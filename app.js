@@ -226,12 +226,13 @@ function syncSyllableSettings(settings, isHost) {
     $("speedMode").value = speedSettings.mode || "static";
     $("staticBombDuration").value = Number(speedSettings.duration ?? 7).toFixed(2);
     $("startBombDuration").value = Number(speedSettings.startDuration ?? 7).toFixed(2);
-    $("minimumBombDuration").value = Number(speedSettings.minimumDuration ?? 1).toFixed(2);
-    $("speedDecrementPercent").value = Number(speedSettings.decrementPercent ?? 10).toFixed(2);
+    $("minimumBombDuration").value = `${formatSettingDecimal(Number(speedSettings.minimumDuration ?? 1))}s`;
+    $("speedDecrementPercent").value = `${formatSettingDecimal(Number(speedSettings.decrementPercent ?? 10))}%`;
     $("settingsSaveStatus").textContent = "";
   }
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
   $("staticDurationRow").classList.toggle("hidden", $("speedMode").value !== "static");
+  $("dynamicStartDurationRow").classList.toggle("hidden", $("speedMode").value !== "dynamic");
   $("dynamicDurationSettings").classList.toggle("hidden", $("speedMode").value !== "dynamic");
 }
 function readSyllableSettingsForm() {
@@ -249,13 +250,18 @@ function readLifeSettingsForm() {
     maxLives: Number($("maxLives").value)
   };
 }
+function readSpeedNumber(id) {
+  const value = $(id).value.trim().replace(/\s*[s%]\s*$/i, "").replace(",", ".");
+  return Number(value);
+}
+function formatSettingDecimal(value) { return Number(value).toFixed(2).replace(".", ","); }
 function readSpeedSettingsForm() {
   return {
     mode: $("speedMode").value,
     duration: Number($("staticBombDuration").value),
     startDuration: Number($("startBombDuration").value),
-    minimumDuration: Number($("minimumBombDuration").value),
-    decrementPercent: Number($("speedDecrementPercent").value)
+    minimumDuration: readSpeedNumber("minimumBombDuration"),
+    decrementPercent: readSpeedNumber("speedDecrementPercent")
   };
 }
 function lifeSettingsInputsValid() {
@@ -288,23 +294,25 @@ function normalizeLifeSettingsInputs() {
   return changed;
 }
 function normalizeSpeedSettingsInputs() {
+  const wasValid = speedSettingsInputsValid();
   const durationInput = $("staticBombDuration"), startInput = $("startBombDuration");
   const minimumInput = $("minimumBombDuration"), percentInput = $("speedDecrementPercent");
   const normalizeTime = (input, fallback) => {
-    const value = Number(input.value);
+    const value = input === minimumInput ? readSpeedNumber("minimumBombDuration") : Number(input.value);
     return Number.isFinite(value) && input.value.trim() !== "" ? Math.max(1, Math.round(value * 100) / 100) : fallback;
   };
   const duration = normalizeTime(durationInput, 1);
   const start = normalizeTime(startInput, 1);
   const minimum = Math.min(start, normalizeTime(minimumInput, 1));
-  const rawPercent = Number(percentInput.value);
+  const rawPercent = readSpeedNumber("speedDecrementPercent");
   const percent = Number.isFinite(rawPercent) && percentInput.value.trim() !== ""
     ? Math.min(100, Math.max(.01, Math.round(rawPercent * 100) / 100))
     : .01;
-  const previous = [durationInput.value, startInput.value, minimumInput.value, percentInput.value];
-  [durationInput.value, startInput.value, minimumInput.value, percentInput.value] =
-    [duration, start, minimum, percent].map((value) => value.toFixed(2));
-  return previous.some((value, index) => value !== [durationInput.value, startInput.value, minimumInput.value, percentInput.value][index]);
+  durationInput.value = duration.toFixed(2);
+  startInput.value = start.toFixed(2);
+  minimumInput.value = `${formatSettingDecimal(minimum)}s`;
+  percentInput.value = `${formatSettingDecimal(percent)}%`;
+  return !wasValid;
 }
 function finishNumberSettingsEdit() {
   const correctedLife = normalizeLifeSettingsInputs();
@@ -345,6 +353,7 @@ function markSyllableSettingsDirty() {
   $("settingsSaveStatus").textContent = "Änderung erkannt · wird gespeichert …";
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
   $("staticDurationRow").classList.toggle("hidden", $("speedMode").value !== "static");
+  $("dynamicStartDurationRow").classList.toggle("hidden", $("speedMode").value !== "dynamic");
   $("dynamicDurationSettings").classList.toggle("hidden", $("speedMode").value !== "dynamic");
   clearTimeout(syllableSettingsSaveTimer);
   syllableSettingsSaveTimer = setTimeout(() => {
@@ -365,6 +374,9 @@ $("syllableSettingsForm").addEventListener("input", markSyllableSettingsDirty);
 $("syllableSettingsForm").addEventListener("change", markSyllableSettingsDirty);
 for (const id of ["startLives", "maxLives", "staticBombDuration", "startBombDuration", "minimumBombDuration", "speedDecrementPercent"]) {
   $(id).addEventListener("blur", finishNumberSettingsEdit);
+}
+for (const id of ["minimumBombDuration", "speedDecrementPercent"]) {
+  $(id).addEventListener("focus", () => { $(id).value = $(id).value.replace(/\s*[s%]\s*$/i, "").trim(); });
 }
 $("syllableSettingsForm").addEventListener("submit", async (event) => {
   event.preventDefault();
