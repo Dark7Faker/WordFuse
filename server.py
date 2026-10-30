@@ -15,7 +15,9 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 WORDS = {line.strip().casefold() for line in (ROOT / "data/german_words.txt").open(encoding="utf-8") if line.strip()}
 SYLLABLES = [line.strip() for line in (ROOT / "data/syllables23.txt").open(encoding="utf-8")
-             if line.strip()][:100]
+             if line.strip()]
+SYLLABLE_DIFFICULTIES = {"easy": 100, "medium": 200, "hard": 300, "extreme": 400}
+DEFAULT_SYLLABLE_SETTINGS = {"mode": "static", "difficulty": "easy", "additionsPerTurn": 1, "noRepeat": False}
 MAX_LIVES = 5
 MAX_CHAT_WORDS = 200
 MAX_CHAT_CHARS = 10000
@@ -73,6 +75,7 @@ def finish_round(room, winner):
     room["current"] = None
     room["deadline"] = 0
     room["turn"] = 0
+    room["round_syllables"] = None
     if not room["players"]:
         ROOMS.pop(room["code"], None)
     notify_room(room)
@@ -96,7 +99,35 @@ def new_round(room):
     current_player["typing_sequence"] = 0
     current_player["typing_started_at"] = None
     room["turn"] = (room.get("turn", 0) + 1) % len(active)
-    room["syllable"] = random.choice(SYLLABLES)
+    syllable_round = room.get("round_syllables")
+    if not syllable_round:
+        settings = room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)
+        initial_count = SYLLABLE_DIFFICULTIES.get(settings.get("difficulty"), 100)
+        syllable_round = {"mode": settings.get("mode", "static"), "additions_per_turn": settings.get("additionsPerTurn", 1),
+                          "no_repeat": bool(settings.get("noRepeat")), "pool": SYLLABLES[:initial_count],
+                          "reserve": SYLLABLES[initial_count:], "used": []}
+        room["round_syllables"] = syllable_round
+    if syllable_round["mode"] == "dynamic" and syllable_round["reserve"]:
+        add_count = min(syllable_round["additions_per_turn"], len(syllable_round["reserve"]))
+        syllable_round["pool"].extend(syllable_round["reserve"][:add_count])
+        del syllable_round["reserve"][:add_count]
+    candidates = [item for item in syllable_round["pool"] if item not in syllable_round["used"]]
+    if not candidates and syllable_round["mode"] == "dynamic" and syllable_round["reserve"]:
+        # Keep dynamic rounds moving if no unused syllable remains in the active roster.
+        add_count = min(max(1, syllable_round["additions_per_turn"]), len(syllable_round["reserve"]))
+        syllable_round["pool"].extend(syllable_round["reserve"][:add_count])
+        del syllable_round["reserve"][:add_count]
+        candidates = [item for item in syllable_round["pool"] if item not in syllable_round["used"]]
+    if not candidates and syllable_round["no_repeat"]:
+        winner = max(active, key=lambda p: p.get("score", 0), default=None)
+        finish_round(room, winner)
+        return
+    if candidates:
+        room["syllable"] = random.choice(candidates)
+        if syllable_round["no_repeat"]:
+            syllable_round["used"].append(room["syllable"])
+    else:
+        room["syllable"] = random.choice(syllable_round["pool"] or SYLLABLES[:100])
     room["deadline"] = time.time() + room["seconds"]
     room["used"] = room.get("used", [])
     notify_room(room)
@@ -106,6 +137,11 @@ def begin_game(room):
     room["winner"] = None
     room["game_id"] = room.get("game_id", 0) + 1
     room["used"] = []
+    settings = room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)
+    initial_count = SYLLABLE_DIFFICULTIES.get(settings.get("difficulty"), 100)
+    room["round_syllables"] = {"mode": settings.get("mode", "static"), "additions_per_turn": settings.get("additionsPerTurn", 1),
+                               "no_repeat": bool(settings.get("noRepeat")), "pool": SYLLABLES[:initial_count],
+                               "reserve": SYLLABLES[initial_count:], "used": []}
     room["turn"] = 0
     for player in room["players"]:
         player["lives"] = 3
@@ -144,7 +180,8 @@ def public_room(room, event_since=0):
             "gameId": room.get("game_id", 0),
             "soundEventId": room.get("sound_event_id", 0),
             "soundEvents": [event for event in room.get("sound_events", []) if event["id"] > event_since],
-            "chat": room["chat"][-40:], "usedCount": len(room.get("used", []))}
+            "chat": room["chat"][-40:], "usedCount": len(room.get("used", [])),
+            "syllableSettings": dict(room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS))}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -237,7 +274,7 @@ class Handler(SimpleHTTPRequestHandler):
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
-                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}}
+                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "round_syllables": None}
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
                 room = ROOMS.get(code)
@@ -245,6 +282,24 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"error": "Raum nicht gefunden."}, 404)
                 player_id = str(body.get("playerId", ""))
                 player = next((p for p in room["players"] if p["id"] == player_id), None)
+                if self.path == "/api/settings":
+                    if not player or room["players"][0]["id"] != player_id:
+                        return self.send_json({"error": "Nur der Host kann die Einstellungen ändern."}, 403)
+                    settings = body.get("syllableSettings", {})
+                    mode = str(settings.get("mode", "static"))
+                    difficulty = str(settings.get("difficulty", "easy"))
+                    if mode not in {"static", "dynamic"} or difficulty not in SYLLABLE_DIFFICULTIES:
+                        return self.send_json({"error": "Bitte prüfe Silbenmodus und Schwierigkeit."}, 400)
+                    try:
+                        additions = int(settings.get("additionsPerTurn", 1))
+                    except (ValueError, TypeError):
+                        return self.send_json({"error": "Neue Silben pro Zug muss eine Zahl sein."}, 400)
+                    if not 1 <= additions <= 10000:
+                        return self.send_json({"error": "Neue Silben pro Zug muss zwischen 1 und 10.000 liegen."}, 400)
+                    room["syllable_settings"] = {"mode": mode, "difficulty": difficulty,
+                                                 "additionsPerTurn": additions, "noRepeat": bool(settings.get("noRepeat", False))}
+                    notify_room(room)
+                    return self.send_json({"ok": True, "syllableSettings": room["syllable_settings"]})
                 if self.path == "/api/leave":
                     if player:
                         was_current = room.get("current") == player_id

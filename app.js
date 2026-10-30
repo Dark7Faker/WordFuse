@@ -4,6 +4,10 @@ const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291"
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
 let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alphabetStorageKey = "", currentGameId = null, lifeRewardInFlight = false, lastSoundEventId = -1, activeTickTurn = null, soundsUnlocked = false;
 let lastRankedPlayerIds = [];
+let syllableSettingsDirty = false;
+let syllableSettingsSaveTimer = null;
+let syllableSettingsSavePromise = null;
+let syllableSettingsEditVersion = 0;
 const roomScoreAnimations = new Map();
 const wordSuccessAnimations = new Map();
 const lifeImpactAnimations = new Map();
@@ -111,7 +115,10 @@ async function leaveGameFromLogo(event) {
 }
 $("brandHome").onclick = leaveGameFromLogo;
 $("leaveRoundButton").onclick = leaveGameFromLogo;
-$("startButtonBottom").onclick = async () => { try { await request("start", { code, playerId }); await poll(); } catch { } };
+$("startButtonBottom").onclick = async () => {
+  try { await saveSyllableSettingsNow(); await request("start", { code, playerId }); await poll(); }
+  catch (error) { if (error?.message) $("settingsSaveStatus").textContent = error.message; }
+};
 window.addEventListener("pagehide", () => {
   if (!code || !playerId) return;
   const payload = new Blob([JSON.stringify({ code, playerId })], { type: "application/json" });
@@ -199,6 +206,64 @@ $("closeSettings").onclick = closeSettings;
 settingsBackdrop.addEventListener("click", (event) => { if (event.target === settingsBackdrop) closeSettings(); });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !settingsBackdrop.classList.contains("hidden")) closeSettings();
+});
+function syncSyllableSettings(settings, isHost) {
+  const form = $("syllableSettingsForm");
+  if (!form) return;
+  for (const control of form.querySelectorAll("input,select,button")) control.disabled = !isHost;
+  if (!syllableSettingsDirty && settings) {
+    $("syllableMode").value = settings.mode || "static";
+    $("syllableDifficulty").value = settings.difficulty || "easy";
+    $("syllablesPerTurn").value = settings.additionsPerTurn || 1;
+    $("syllableNoRepeat").checked = Boolean(settings.noRepeat);
+    $("settingsSaveStatus").textContent = "";
+  }
+  $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
+}
+function readSyllableSettingsForm() {
+  return {
+    mode: $("syllableMode").value,
+    difficulty: $("syllableDifficulty").value,
+    additionsPerTurn: Number($("syllablesPerTurn").value),
+    noRepeat: $("syllableNoRepeat").checked
+  };
+}
+async function saveSyllableSettingsNow() {
+  clearTimeout(syllableSettingsSaveTimer);
+  syllableSettingsSaveTimer = null;
+  if (syllableSettingsSavePromise) await syllableSettingsSavePromise.catch(() => {});
+  if (!syllableSettingsDirty) return;
+  const version = syllableSettingsEditVersion;
+  $("settingsSaveStatus").textContent = "Speichere …";
+  const savePromise = request("settings", { code, playerId, syllableSettings: readSyllableSettingsForm() })
+    .then(() => {
+      if (version === syllableSettingsEditVersion) {
+        syllableSettingsDirty = false;
+        $("settingsSaveStatus").textContent = "Gespeichert · gilt ab nächster Runde";
+      }
+    })
+    .catch((error) => {
+      $("settingsSaveStatus").textContent = error.message || "Speichern fehlgeschlagen";
+      throw error;
+    });
+  syllableSettingsSavePromise = savePromise;
+  try { await savePromise; }
+  finally { if (syllableSettingsSavePromise === savePromise) syllableSettingsSavePromise = null; }
+  if (syllableSettingsDirty) return saveSyllableSettingsNow();
+}
+function markSyllableSettingsDirty() {
+  syllableSettingsDirty = true;
+  syllableSettingsEditVersion += 1;
+  $("settingsSaveStatus").textContent = "Änderung erkannt · wird gespeichert …";
+  $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
+  clearTimeout(syllableSettingsSaveTimer);
+  syllableSettingsSaveTimer = setTimeout(() => saveSyllableSettingsNow().catch(() => {}), 350);
+}
+$("syllableSettingsForm").addEventListener("input", markSyllableSettingsDirty);
+$("syllableSettingsForm").addEventListener("change", markSyllableSettingsDirty);
+$("syllableSettingsForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  saveSyllableSettingsNow().catch(() => {});
 });
 $("wordInput").addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); $("wordForm").requestSubmit(); }
@@ -358,6 +423,7 @@ function render(state) {
   $("syllable").textContent = state.syllable || "···";
   const isHost = state.players[0]?.id === playerId;
   $("openSettings").classList.toggle("hidden", !isHost);
+  syncSyllableSettings(state.syllableSettings, isHost);
   if (!isHost && !settingsBackdrop.classList.contains("hidden")) {
     settingsBackdrop.classList.add("hidden");
     settingsBackdrop.setAttribute("aria-hidden", "true");
