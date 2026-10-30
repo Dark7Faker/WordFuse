@@ -3,6 +3,8 @@ let mode = "create", code = "", playerId = "", playerAvatar = "", roomState = nu
 const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291", "#70b7b4", "#b6a486", "#c18f73", "#8e9bc6"];
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
 let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alphabetStorageKey = "", currentGameId = null, lifeRewardInFlight = false, lastSoundEventId = -1, activeTickTurn = null, soundsUnlocked = false;
+let lastRankedPlayerIds = [];
+const roomScoreAnimations = new Map();
 const wordSuccessAnimations = new Map();
 const lifeImpactAnimations = new Map();
 const avatarMarkAnimations = new Map();
@@ -347,6 +349,9 @@ function render(state) {
       eliminationFadeAnimations.set(lostPlayerId, { startedAt: performance.now() });
     }
   }
+  for (const scoreEvent of newScoreEvents) {
+    wordSuccessAnimations.set(scoreEvent.playerId, { wordLength: scoreEvent.wordLength, startedAt: performance.now() });
+  }
   renderSeats(state.players, active?.id, state.syllable);
   for (const lostPlayerId of lostLifePlayers) {
     const lostPlayer = state.players.find((player) => player.id === lostPlayerId);
@@ -357,6 +362,7 @@ function render(state) {
   for (const correctPlayerId of correctWordPlayers) animateCorrectWord(correctPlayerId);
   for (const scoreEvent of newScoreEvents) {
     animateProfileScore(scoreEvent);
+    animateRoomScore(scoreEvent);
     animateSubmittedWord(scoreEvent);
     showScoreAnimation(scoreEvent);
   }
@@ -367,10 +373,70 @@ function render(state) {
     if (earned < letterCycle) claimLifeReward(earned + 1);
   }
   renderAlphabet(localLetters);
-  $("playersList").innerHTML = state.players.map((p, i) => `<div class="player-row">${avatarMarkup(p, "mini-avatar", i)}<div class="player-info"><div class="player-heading"><span class="player-name${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${p.id === state.players[0]?.id ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score">${formatScore(p.score)}</small></div></div>`).join("");
+  renderRankedPlayers(state.players);
   const latestChat = state.chat[state.chat.length - 1];
   const latestChatKey = latestChat ? `${latestChat.at}:${latestChat.name}:${latestChat.imageId || ""}` : "";
   if (state.chat.length !== previousChatCount || latestChatKey !== previousChatKey) { const box = $("chatMessages"); box.innerHTML = state.chat.map((item) => `<div class="chat-message"><strong>${escapeHtml(item.name)}</strong>${item.message ? `<p>${linkifyChatText(item.message)}</p>` : ""}${item.imageId ? `<img class="chat-image" src="/api/chat-image?code=${encodeURIComponent(code)}&imageId=${encodeURIComponent(item.imageId)}" alt="Bild von ${escapeHtml(item.name)}" loading="lazy">` : ""}</div>`).join(""); box.scrollTop = box.scrollHeight; previousChatCount = state.chat.length; previousChatKey = latestChatKey; }
+}
+function renderRankedPlayers(players) {
+  const container = $("playersList");
+  const ordered = players
+    .map((player, originalIndex) => ({ player, originalIndex }))
+    .sort((a, b) => (Number(b.player.score) || 0) - (Number(a.player.score) || 0) || a.originalIndex - b.originalIndex);
+  const nextIds = ordered.map(({ player }) => player.id);
+  const orderChanged = lastRankedPlayerIds.length > 0 && (
+    nextIds.length !== lastRankedPlayerIds.length || nextIds.some((id, index) => id !== lastRankedPlayerIds[index])
+  );
+  const existingRows = new Map([...container.children].map((row) => [row.dataset.playerId, row]));
+  if (orderChanged) {
+    for (const row of existingRows.values()) row.rankAnimation?.cancel();
+  }
+  const firstPositions = orderChanged
+    ? new Map([...existingRows].map(([id, row]) => [id, row.getBoundingClientRect().top]))
+    : new Map();
+  const rows = ordered.map(({ player, originalIndex }, index) => {
+    const rank = index + 1;
+    let row = existingRows.get(player.id);
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "player-row";
+      row.dataset.playerId = player.id;
+    }
+    const scoreAnimation = roomScoreAnimations.get(player.id);
+    let roomScore = player.score;
+    if (scoreAnimation) {
+      const progress = Math.min(1, (performance.now() - scoreAnimation.startedAt) / SCORE_COUNTUP_DURATION);
+      if (progress < 1) {
+        const eased = 1 - Math.pow(1 - progress, 3);
+        roomScore = scoreAnimation.scoreBefore + (scoreAnimation.scoreAfter - scoreAnimation.scoreBefore) * eased;
+      } else {
+        roomScoreAnimations.delete(player.id);
+      }
+    }
+    const scoreText = scoreAnimation && roomScoreAnimations.has(player.id) ? formatScore(roomScore, true) : formatScore(player.score);
+    const markup = `<span class="rank-number${rank === 1 ? " rank-first" : ""}" aria-label="Platz ${rank}">${rank}</span>${avatarMarkup(player, "mini-avatar", originalIndex)}<div class="player-info"><div class="player-heading"><span class="player-name${player.id === playerId ? " own-player-name" : ""}">${escapeHtml(player.name)}</span>${player.id === players[0]?.id ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score">${scoreText}</small></div>`;
+    if (row.dataset.renderedMarkup !== markup) {
+      row.innerHTML = markup;
+      row.dataset.renderedMarkup = markup;
+    }
+    row.dataset.playerId = player.id;
+    return row;
+  });
+  if (orderChanged || rows.length !== container.children.length) container.replaceChildren(...rows);
+  if (orderChanged) {
+    for (const row of rows) {
+      const oldTop = firstPositions.get(row.dataset.playerId);
+      if (oldTop === undefined) continue;
+      const deltaY = oldTop - row.getBoundingClientRect().top;
+      if (Math.abs(deltaY) < 1) continue;
+      row.rankAnimation = row.animate(
+        [{ transform: `translateY(${deltaY}px)` }, { transform: "translateY(0)" }],
+        { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" }
+      );
+      row.rankAnimation.onfinish = () => { row.rankAnimation = null; };
+    }
+  }
+  lastRankedPlayerIds = nextIds;
 }
 function renderSeats(players, currentId, currentSyllable) {
   const orbit = $("orbit"), board = $("board"), center = 50, count = players.length;
@@ -509,7 +575,7 @@ function claimLifeReward(rewardId) {
   }).finally(() => { lifeRewardInFlight = false; });
 }
 function animateProfileScore(details) {
-  const duration = 1250;
+  const duration = SCORE_COUNTUP_DURATION;
   const started = performance.now();
   const findScore = () => [...document.querySelectorAll(".player-seat")]
     .find((seat) => seat.dataset.playerId === details.playerId)?.querySelector(".seat-score");
@@ -526,6 +592,32 @@ function animateProfileScore(details) {
       current.textContent = formatScore(details.scoreAfter);
       current.classList.add("countup-punch");
       setTimeout(() => current.classList.remove("countup-punch"), 340);
+    }
+  };
+  requestAnimationFrame(tick);
+}
+const SCORE_COUNTUP_DURATION = 1250;
+function animateRoomScore(details) {
+  const animation = {
+    scoreBefore: details.scoreBefore,
+    scoreAfter: details.scoreAfter,
+    startedAt: performance.now()
+  };
+  roomScoreAnimations.set(details.playerId, animation);
+  const findScore = () => [...document.querySelectorAll(".player-row")]
+    .find((row) => row.dataset.playerId === details.playerId)?.querySelector(".player-score");
+  const score = findScore();
+  if (score) score.textContent = formatScore(details.scoreBefore, true);
+  const tick = (now) => {
+    if (roomScoreAnimations.get(details.playerId) !== animation) return;
+    const progress = Math.min(1, (now - animation.startedAt) / SCORE_COUNTUP_DURATION);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = findScore();
+    if (current) current.textContent = formatScore(animation.scoreBefore + (animation.scoreAfter - animation.scoreBefore) * eased, true);
+    if (progress < 1) requestAnimationFrame(tick);
+    else {
+      if (current) current.textContent = formatScore(animation.scoreAfter);
+      roomScoreAnimations.delete(details.playerId);
     }
   };
   requestAnimationFrame(tick);

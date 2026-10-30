@@ -600,6 +600,9 @@ body{background-color:#080d1d;background-image:url("assets/dark-starry-sky-stars
 .player-heading{display:flex;align-items:baseline;gap:6px;min-width:0}
 .player-heading .player-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .player-heading .player-host{flex:none;color:#83848d;font-size:8px}
+.rank-number{flex:0 0 24px;width:24px;text-align:center;font:700 14px var(--mono);color:#fff;text-shadow:0 0 4px #fff,0 0 9px #22d7ff,0 0 15px #0786ff;will-change:transform}
+.rank-number.rank-first{color:#ffd66b;text-shadow:0 0 3px #fff4ca,0 0 8px #ffd34f,0 0 17px #ff9e19,0 0 25px #d66a0b}
+.player-seat .seat-word.word-success .seat-word-text:empty{min-height:1em}
 .player-score{font-family:var(--mono)!important;font-size:clamp(14px,1.2vw,18px)!important;font-weight:700!important;color:#22d7ff!important;text-shadow:0 0 7px #22d7ff,0 0 18px #0786ffb0!important}
 @media(max-width:790px){.player-score{font-size:clamp(12px,3vw,16px)!important}}
 @media(max-width:520px){.player-score{font-size:11px!important}}
