@@ -4,6 +4,15 @@ const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291"
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
 let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alphabetStorageKey = "", currentGameId = null, lifeRewardInFlight = false, lastSoundEventId = -1, activeTickTurn = null, soundsUnlocked = false;
 let lastRankedPlayerIds = [];
+let winnerPresentation = null;
+let completedWinnerKey = null;
+const WINNER_RESTORE_START = 2400;
+const WINNER_FADE_OUT_DURATION = 450;
+const WINNER_DETAILS_RESTORE_START = WINNER_RESTORE_START + WINNER_FADE_OUT_DURATION;
+const WINNER_RESTORE_DURATION = 500;
+const WINNER_PRESENTATION_DURATION = WINNER_DETAILS_RESTORE_START + WINNER_RESTORE_DURATION;
+let gameStartReveal = null;
+const GAME_START_REVEAL_DURATION = 650;
 let syllableSettingsDirty = false;
 let syllableSettingsSaveTimer = null;
 let syllableSettingsSavePromise = null;
@@ -485,6 +494,7 @@ function render(state) {
   if (currentGameId === null) currentGameId = nextGameId;
   else if (nextGameId !== currentGameId) {
     currentGameId = nextGameId;
+    completedWinnerKey = null;
     avatarMarkAnimations.clear();
     eliminationFadeAnimations.clear();
     localLetters = [...ALPHABET];
@@ -492,6 +502,14 @@ function render(state) {
     alphabetRenderKey = "";
     saveAlphabetProgress();
   }
+  if (state.phase === "playing" && gameStartReveal?.gameId !== nextGameId) {
+    gameStartReveal = { gameId: nextGameId, startedAt: performance.now() };
+  } else if (state.phase !== "playing") {
+    gameStartReveal = null;
+  }
+  const gameStartElapsed = state.phase === "playing" && gameStartReveal?.gameId === nextGameId
+    ? performance.now() - gameStartReveal.startedAt
+    : Infinity;
   const newScoreEvents = [];
   const lostLifePlayers = [];
   const wrongWordPlayers = [];
@@ -537,15 +555,36 @@ function render(state) {
   const gainedTurn = mine && !isMyTurn;
   if (!mine && isMyTurn) $("wordInput").value = "";
   if (gainedTurn) typingSequence = 0;
+  const stateWinnerKey = state.phase === "lobby" && state.winnerId
+    ? `${state.code ?? code}:${state.gameId ?? 0}:${state.winnerId}`
+    : null;
+  if (stateWinnerKey && winnerPresentation?.key === stateWinnerKey
+      && performance.now() - winnerPresentation.startedAt >= WINNER_PRESENTATION_DURATION) {
+    completedWinnerKey = stateWinnerKey;
+    for (const player of state.players) {
+      if (avatarMarkAnimations.get(player.id)?.type === "skull") avatarMarkAnimations.delete(player.id);
+      eliminationFadeAnimations.delete(player.id);
+    }
+  }
+  const winner = state.phase === "lobby" && state.winnerId && completedWinnerKey !== stateWinnerKey
+    ? state.players.find((player) => player.id === state.winnerId)
+    : null;
+  const winnerElapsed = winner && winnerPresentation?.key === stateWinnerKey
+    ? performance.now() - winnerPresentation.startedAt
+    : Infinity;
+  const winnerRestoring = Boolean(winner && winnerElapsed >= WINNER_RESTORE_START);
+  const winnerDetailsReturning = Boolean(winner && winnerElapsed >= WINNER_DETAILS_RESTORE_START);
   $("syllable").textContent = state.syllable || "···";
+  $("bomb").classList.toggle("winner-bomb", Boolean(winner));
   const isHost = state.players[0]?.id === playerId;
   $("openSettings").classList.remove("hidden");
   syncSyllableSettings(state.syllableSettings, isHost);
   const lifeRules = state.phase === "playing" ? state.roundLifeSettings : state.lifeSettings;
   const noNewLives = Boolean(lifeRules?.noNewLives);
   $("alphabetLetters").classList.toggle("hidden", noNewLives);
-  $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby");
-  $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby");
+  $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby" && (!winner || winnerDetailsReturning));
+  $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby" || Boolean(winner && !winnerDetailsReturning));
+  $("lobbyWaiting").classList.toggle("lobby-returning", winnerDetailsReturning);
   $("startButtonBottom").classList.toggle("hidden", state.phase !== "lobby" || state.players.length < 2 || !isHost);
   $("wordInput").disabled = !mine;
   $("wordForm").classList.toggle("inactive", !mine);
@@ -559,7 +598,7 @@ function render(state) {
   for (const scoreEvent of newScoreEvents) {
     wordSuccessAnimations.set(scoreEvent.playerId, { wordLength: scoreEvent.wordLength, startedAt: performance.now() });
   }
-  renderSeats(state.players, active?.id, state.syllable);
+  renderSeats(state.players, active?.id, state.syllable, winner?.id || null);
   for (const lostPlayerId of lostLifePlayers) {
     const lostPlayer = state.players.find((player) => player.id === lostPlayerId);
     animateLifeLost(lostPlayerId, lostPlayer?.lives === 0);
@@ -580,12 +619,12 @@ function render(state) {
     if (earned < letterCycle) claimLifeReward(earned + 1);
   }
   renderAlphabet(localLetters);
-  renderRankedPlayers(state.players);
+  renderRankedPlayers(state.players, state.phase, gameStartElapsed);
   const latestChat = state.chat[state.chat.length - 1];
   const latestChatKey = latestChat ? `${latestChat.at}:${latestChat.name}:${latestChat.imageId || ""}` : "";
   if (state.chat.length !== previousChatCount || latestChatKey !== previousChatKey) { const box = $("chatMessages"); box.innerHTML = state.chat.map((item) => `<div class="chat-message"><strong>${escapeHtml(item.name)}</strong>${item.message ? `<p>${linkifyChatText(item.message)}</p>` : ""}${item.imageId ? `<img class="chat-image" src="/api/chat-image?code=${encodeURIComponent(code)}&imageId=${encodeURIComponent(item.imageId)}" alt="Bild von ${escapeHtml(item.name)}" loading="lazy">` : ""}</div>`).join(""); box.scrollTop = box.scrollHeight; previousChatCount = state.chat.length; previousChatKey = latestChatKey; }
 }
-function renderRankedPlayers(players) {
+function renderRankedPlayers(players, phase = "lobby", startElapsed = Infinity) {
   const container = $("playersList");
   const ordered = players
     .map((player, originalIndex) => ({ player, originalIndex }))
@@ -621,7 +660,9 @@ function renderRankedPlayers(players) {
       }
     }
     const scoreText = scoreAnimation && roomScoreAnimations.has(player.id) ? formatScore(roomScore, true) : formatScore(player.score);
-    const markup = `<span class="rank-number${rank === 1 ? " rank-first" : ""}" aria-label="Platz ${rank}">${rank}</span>${avatarMarkup(player, "mini-avatar", originalIndex)}<div class="player-info"><div class="player-heading"><span class="player-name${player.id === playerId ? " own-player-name" : ""}">${escapeHtml(player.name)}</span>${player.id === players[0]?.id ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score">${scoreText}</small></div>`;
+    const statClass = phase !== "playing" ? " lobby-stat-hidden" : startElapsed < GAME_START_REVEAL_DURATION ? " game-stat-entering" : "";
+    const statStyle = statClass.includes("game-stat-entering") ? ` style="--game-stat-delay:-${startElapsed}ms"` : "";
+    const markup = `<span class="rank-number${rank === 1 ? " rank-first" : ""}" aria-label="Platz ${rank}">${rank}</span>${avatarMarkup(player, "mini-avatar", originalIndex)}<div class="player-info"><div class="player-heading"><span class="player-name${player.id === playerId ? " own-player-name" : ""}">${escapeHtml(player.name)}</span>${player.id === players[0]?.id ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score${statClass}"${statStyle}>${scoreText}</small></div>`;
     if (row.dataset.renderedMarkup !== markup) {
       row.innerHTML = markup;
       row.dataset.renderedMarkup = markup;
@@ -645,8 +686,28 @@ function renderRankedPlayers(players) {
   }
   lastRankedPlayerIds = nextIds;
 }
-function renderSeats(players, currentId, currentSyllable) {
+function renderSeats(players, currentId, currentSyllable, winnerId = null) {
   const orbit = $("orbit"), board = $("board"), center = 50, count = players.length;
+  const winnerKey = winnerId ? `${roomState?.code ?? code}:${roomState?.gameId ?? 0}:${winnerId}` : null;
+  if (!winnerKey) winnerPresentation = null;
+  else if (winnerPresentation?.key !== winnerKey) {
+    winnerPresentation = { key: winnerKey, startedAt: performance.now() };
+  }
+  const winnerElapsed = winnerPresentation ? performance.now() - winnerPresentation.startedAt : Infinity;
+  const winnerTransitioning = Boolean(winnerId && winnerPresentation && winnerElapsed < 900);
+  const winnerRestoring = Boolean(winnerId && winnerPresentation && winnerElapsed >= WINNER_RESTORE_START);
+  const winnerDetailsReturning = Boolean(winnerId && winnerPresentation && winnerElapsed >= WINNER_DETAILS_RESTORE_START);
+  const revealGameStats = roomState?.phase === "playing" && gameStartReveal?.gameId === roomState.gameId
+    && performance.now() - gameStartReveal.startedAt < GAME_START_REVEAL_DURATION;
+  const gameStatsClass = roomState?.phase !== "playing" && !winnerId
+    ? " game-stats-hidden"
+    : revealGameStats ? " game-stats-entering" : "";
+  const gameStatsDelay = revealGameStats
+    ? `--game-stat-delay:-${performance.now() - gameStartReveal.startedAt}ms;`
+    : "";
+  const winnerDelay = winnerId && winnerPresentation
+    ? `--winner-delay:-${winnerElapsed}ms;--winner-restore-delay:-${Math.max(0, winnerElapsed - WINNER_RESTORE_START)}ms;--winner-details-delay:-${Math.max(0, winnerElapsed - WINNER_DETAILS_RESTORE_START)}ms;`
+    : "";
   const compact = window.innerWidth <= 790;
   const seatWidth = compact ? (window.innerWidth <= 520 ? 120 : 170) : 245;
   const seatHeight = compact ? (window.innerWidth <= 520 ? 105 : 145) : 180;
@@ -688,7 +749,8 @@ function renderSeats(players, currentId, currentSyllable) {
     const y = center + radiusYPercent * Math.sin(angle) - topSeatLift / board.clientHeight * 100;
     const typedText = p.id === currentId && p.id === playerId && isMyTurn ? $("wordInput").value : "";
     const hasNewDraft = Boolean(typedText || p.draft);
-    const seatText = (typedText || p.draft || p.displayText || "").replace(/\s+/g, " ").slice(0, 44);
+    const clearProfileWord = winnerRestoring || (roomState?.phase === "lobby" && !winnerId);
+    const seatText = clearProfileWord ? "" : (typedText || p.draft || p.displayText || "").replace(/\s+/g, " ").slice(0, 44);
     const seatSyllable = p.id === currentId && hasNewDraft ? currentSyllable : p.displaySyllable;
     const success = wordSuccessAnimations.get(p.id);
     const isCurrentWord = (p.id === currentId && hasNewDraft) || Boolean(success);
@@ -708,25 +770,39 @@ function renderSeats(players, currentId, currentSyllable) {
     const markStyle = `style="--wrong-mark-delay:-${markElapsed / 1000}s"`;
     const eliminationFade = eliminationFadeAnimations.get(p.id);
     const eliminationElapsed = eliminationFade ? performance.now() - eliminationFade.startedAt : Infinity;
-    const eliminationFading = p.lives === 0 && eliminationFade && eliminationElapsed < 700;
+    const eliminationFading = p.lives === 0 && eliminationFade && eliminationElapsed < 700 && !winnerRestoring;
     if (eliminationFade && !eliminationFading) eliminationFadeAnimations.delete(p.id);
-    const eliminatedClass = p.lives === 0
+    const shouldShowEliminated = p.lives === 0 && !winnerRestoring && !(roomState?.phase === "lobby" && !winnerId);
+    const eliminatedClass = shouldShowEliminated
       ? ` eliminated${eliminationFading ? " elimination-fade" : ""}`
       : "";
-    const eliminatedSeatClass = p.lives === 0
+    const eliminatedSeatClass = shouldShowEliminated
       ? ` eliminated-player${eliminationFading ? " elimination-fade" : ""}`
       : "";
     const eliminationDelay = eliminationFading ? `;--elimination-delay:-${eliminationElapsed}ms` : "";
+    const skullFadeClass = winnerRestoring && avatarMark?.type === "skull" ? " winner-skull-fading" : "";
     const markHtml = markActive
       ? avatarMark.type === "locked"
         ? `<span class="locked-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg></span>`
         : avatarMark.type === "correct"
           ? `<span class="correct-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></svg></span>`
           : avatarMark.type === "skull"
-            ? `<span class="skull-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg></span>`
+          ? `<span class="skull-mark${skullFadeClass}" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg></span>`
             : `<span class="wrong-mark" ${markStyle} aria-hidden="true">×</span>`
       : "";
-    return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}${eliminationDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}${eliminatedClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
+    const isWinner = p.id === winnerId;
+    const winnerClass = isWinner ? ` winner-seat${winnerTransitioning ? " winner-reveal" : " winner-settled"}${winnerRestoring ? " winner-restoring" : ""}`
+      : winnerId ? ` winner-other${winnerTransitioning ? " winner-fading" : winnerRestoring ? " winner-returning" : " winner-faded"}` : "";
+    const livesClass = winnerId
+      ? winnerDetailsReturning ? " winner-return-detail" : isWinner && winnerTransitioning ? " winner-detail-fading" : " winner-detail-hidden"
+      : "";
+    const nameClass = isWinner
+      ? winnerDetailsReturning ? " winner-return-detail" : winnerTransitioning ? " winner-detail-fading" : " winner-detail-hidden"
+      : winnerId ? winnerDetailsReturning ? " winner-return-detail" : " winner-detail-hidden" : "";
+    const crown = isWinner ? `<span class="winner-crown" aria-label="Siegerkrone"><svg viewBox="0 0 40 30" aria-hidden="true"><path d="M3 7 11 13 19 3 27 13 37 7 33 24H7L3 7Z"/><path d="M8 27h24"/></svg></span>` : "";
+    const winnerMarkupStyle = `${winnerDelay}${impactDelay.slice(1)}${correctPulseDelay}${eliminationDelay}`;
+    const winnerWordClass = winnerTransitioning ? " winner-detail-fading" : " winner-detail-hidden";
+    return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}${winnerClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${winnerMarkupStyle}${gameStatsDelay}"><span class="seat-lives${livesClass}${gameStatsClass}">${"♥".repeat(p.lives)}</span><span class="seat-name${nameClass}${impactNameClass}${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}${eliminatedClass}${isWinner ? " winner-avatar" : ""}`, i, `${markHtml}${crown}`)}<span class="seat-metrics${gameStatsClass}"><span class="seat-score">${formatScore(p.score)}</span></span>${isWinner ? `<span class="winner-word${winnerWordClass}">${escapeHtml(seatText)}</span>` : renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
   }).join("");
 
   if (count >= 4) {

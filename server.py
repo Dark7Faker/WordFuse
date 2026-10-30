@@ -70,11 +70,14 @@ def parse_avatar(value):
 
 def finish_round(room, winner):
     winner_name = winner["name"] if winner else None
+    winner_id = winner["id"] if winner else None
     cutoff = time.time() - PLAYER_OFFLINE_SECONDS
     room["players"] = [p for p in room["players"]
                        if p.get("last_seen", time.time()) >= cutoff]
     room["phase"] = "lobby"
     room["winner"] = winner_name
+    room["winner_id"] = winner_id
+    room["winner_reset_at"] = time.time() + 3.5
     room["current"] = None
     room["deadline"] = 0
     room["turn"] = 0
@@ -157,6 +160,8 @@ def new_round(room, completed_turn=False, completed_player_id=None):
 
 def begin_game(room):
     room["winner"] = None
+    room["winner_id"] = None
+    room["winner_reset_at"] = None
     room["game_id"] = room.get("game_id", 0) + 1
     room["used"] = []
     settings = room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)
@@ -186,6 +191,20 @@ def begin_game(room):
 
 def public_room(room, event_since=0):
     now = time.time()
+    if room.get("winner_reset_at") and now >= room["winner_reset_at"]:
+        reset_any_state = False
+        for player in room["players"]:
+            if player.get("lives", 0) <= 0 and player.get("score", 0) != 0:
+                player["score"] = 0
+                reset_any_state = True
+            if player.get("display_text") or player.get("display_syllable") or player.get("draft"):
+                player["display_text"] = ""
+                player["display_syllable"] = ""
+                player["draft"] = ""
+                reset_any_state = True
+        room["winner_reset_at"] = None
+        if reset_any_state:
+            notify_room(room)
     if room["phase"] == "playing" and now >= room["deadline"]:
         player = next((p for p in room["players"] if p["id"] == room["current"]), None)
         if player:
@@ -205,6 +224,7 @@ def public_room(room, event_since=0):
             "current": room.get("current"), "syllable": room.get("syllable", ""),
             "secondsLeft": max(0, round(room.get("deadline", 0) - now)),
             "seconds": room["seconds"], "winner": room.get("winner"),
+            "winnerId": room.get("winner_id"),
             "revision": room.get("revision", 0), "turnId": room.get("turn_id", 0),
             "gameId": room.get("game_id", 0),
             "soundEventId": room.get("sound_event_id", 0),
@@ -285,7 +305,12 @@ class Handler(SimpleHTTPRequestHandler):
                     player["last_seen"] = time.time()
                 since = query.get("since")
                 if since is not None and int(since) == room.get("revision", 0):
-                    remaining = max(0, room.get("deadline", 0) - time.time()) if room["phase"] == "playing" else 20
+                    if room["phase"] == "playing":
+                        remaining = max(0, room.get("deadline", 0) - time.time())
+                    elif room.get("winner_reset_at"):
+                        remaining = max(0, room["winner_reset_at"] - time.time())
+                    else:
+                        remaining = 20
                     ROOM_CHANGED.wait(timeout=min(5, remaining) if remaining else 0)
                     room = ROOMS.get(code)
                     if not room:
