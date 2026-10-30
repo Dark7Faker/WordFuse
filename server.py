@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import random
 import re
 import secrets
@@ -19,6 +20,8 @@ SYLLABLES = [line.strip() for line in (ROOT / "data/syllables23.txt").open(encod
 SYLLABLE_DIFFICULTIES = {"easy": 100, "medium": 200, "hard": 300, "extreme": 400}
 DEFAULT_SYLLABLE_SETTINGS = {"mode": "static", "difficulty": "easy", "additionsPerTurn": 1, "noRepeat": False}
 DEFAULT_LIFE_SETTINGS = {"noNewLives": False, "startLives": 3, "maxLives": 5}
+DEFAULT_SPEED_SETTINGS = {"mode": "static", "duration": 7.0, "startDuration": 7.0,
+                          "minimumDuration": 1.0, "decrementPercent": 10.0}
 MAX_CHAT_WORDS = 200
 MAX_CHAT_CHARS = 10000
 PLAYER_OFFLINE_SECONDS = 10
@@ -77,12 +80,14 @@ def finish_round(room, winner):
     room["turn"] = 0
     room["round_syllables"] = None
     room["round_life_settings"] = None
+    room["round_speed_settings"] = None
+    room["speed_cycle_pending"] = []
     if not room["players"]:
         ROOMS.pop(room["code"], None)
     notify_room(room)
 
 
-def new_round(room):
+def new_round(room, completed_turn=False, completed_player_id=None):
     room["turn_id"] = room.get("turn_id", 0) + 1
     active = [p for p in room["players"] if p["lives"] > 0]
     if not active:
@@ -93,6 +98,22 @@ def new_round(room):
                                 for player in room["players"] if player["id"] != active[0]["id"]):
         finish_round(room, active[0])
         return
+    speed_settings = room.get("round_speed_settings") or room.get("speed_settings", DEFAULT_SPEED_SETTINGS)
+    pending = set(room.get("speed_cycle_pending", []))
+    if completed_turn:
+        pending.discard(completed_player_id or room.get("current"))
+    active_ids = {p["id"] for p in active}
+    pending.intersection_update(active_ids)
+    if speed_settings.get("mode") == "dynamic" and not pending and room.get("speed_cycle_pending"):
+        current_duration = float(room.get("current_bomb_duration", speed_settings["startDuration"]))
+        next_duration = max(speed_settings["minimumDuration"],
+                            round(current_duration * (1 - speed_settings["decrementPercent"] / 100), 2))
+        room["current_bomb_duration"] = next_duration
+        pending = set(active_ids)
+    elif not room.get("speed_cycle_pending"):
+        pending = set(active_ids)
+    room["speed_cycle_pending"] = list(pending)
+    room["seconds"] = float(room.get("current_bomb_duration", speed_settings.get("duration", 7.0)))
     room["phase"] = "playing"
     current_player = active[room.get("turn", 0) % len(active)]
     room["current"] = current_player["id"]
@@ -144,6 +165,11 @@ def begin_game(room):
                                "no_repeat": bool(settings.get("noRepeat")), "pool": SYLLABLES[:initial_count],
                                "reserve": SYLLABLES[initial_count:], "used": []}
     room["round_life_settings"] = dict(room.get("life_settings", DEFAULT_LIFE_SETTINGS))
+    room["round_speed_settings"] = dict(room.get("speed_settings", DEFAULT_SPEED_SETTINGS))
+    room["current_bomb_duration"] = (room["round_speed_settings"]["duration"]
+                                     if room["round_speed_settings"]["mode"] == "static"
+                                     else room["round_speed_settings"]["startDuration"])
+    room["seconds"] = room["current_bomb_duration"]
     room["turn"] = 0
     for player in room["players"]:
         player["lives"] = room["round_life_settings"]["startLives"]
@@ -154,6 +180,7 @@ def begin_game(room):
         player["display_text"] = ""
         player["display_syllable"] = ""
         player["typing_started_at"] = None
+    room["speed_cycle_pending"] = [p["id"] for p in room["players"] if p["lives"] > 0]
     new_round(room)
 
 
@@ -166,7 +193,7 @@ def public_room(room, event_since=0):
             player["combo"] = 1
             player["draft"] = ""
         emit_sound(room, "explosion", {"playerId": player["id"] if player else None})
-        new_round(room)
+        new_round(room, completed_turn=True, completed_player_id=room.get("current"))
     players = [{"id": p["id"], "name": p["name"], "lives": p["lives"],
                 "hasAvatar": bool(p.get("avatar_data")),
                 "draft": p.get("draft", "") if p["id"] == room.get("current") else "",
@@ -185,7 +212,9 @@ def public_room(room, event_since=0):
             "chat": room["chat"][-40:], "usedCount": len(room.get("used", [])),
             "syllableSettings": dict(room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)),
             "lifeSettings": dict(room.get("life_settings", DEFAULT_LIFE_SETTINGS)),
-            "roundLifeSettings": dict(room.get("round_life_settings") or room.get("life_settings", DEFAULT_LIFE_SETTINGS))}
+            "roundLifeSettings": dict(room.get("round_life_settings") or room.get("life_settings", DEFAULT_LIFE_SETTINGS)),
+            "speedSettings": dict(room.get("speed_settings", DEFAULT_SPEED_SETTINGS)),
+            "roundSpeedSettings": dict(room.get("round_speed_settings") or room.get("speed_settings", DEFAULT_SPEED_SETTINGS))}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -278,7 +307,7 @@ class Handler(SimpleHTTPRequestHandler):
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
-                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "round_syllables": None, "round_life_settings": None}
+                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "speed_settings": dict(DEFAULT_SPEED_SETTINGS), "round_syllables": None, "round_life_settings": None, "round_speed_settings": None, "speed_cycle_pending": []}
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
                 room = ROOMS.get(code)
@@ -291,6 +320,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.send_json({"error": "Nur der Host kann die Einstellungen ändern."}, 403)
                     settings = body.get("syllableSettings", {})
                     life_settings = body.get("lifeSettings", room.get("life_settings", DEFAULT_LIFE_SETTINGS))
+                    speed_settings = body.get("speedSettings", room.get("speed_settings", DEFAULT_SPEED_SETTINGS))
                     mode = str(settings.get("mode", "static"))
                     difficulty = str(settings.get("difficulty", "easy"))
                     if mode not in {"static", "dynamic"} or difficulty not in SYLLABLE_DIFFICULTIES:
@@ -308,12 +338,36 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.send_json({"error": "Startleben und Maximallleben müssen Zahlen sein."}, 400)
                     if not 1 <= start_lives <= 10 or not start_lives <= max_lives <= 10:
                         return self.send_json({"error": "Das Maximum muss mindestens den Startleben entsprechen und darf höchstens 10 sein."}, 400)
+                    speed_mode = str(speed_settings.get("mode", "static"))
+                    if speed_mode not in {"static", "dynamic"}:
+                        return self.send_json({"error": "Bitte wähle eine gültige Geschwindigkeit aus."}, 400)
+                    try:
+                        duration = float(speed_settings.get("duration", 7))
+                        start_duration = float(speed_settings.get("startDuration", 7))
+                        minimum_duration = float(speed_settings.get("minimumDuration", 1))
+                        decrement_percent = float(speed_settings.get("decrementPercent", 10))
+                    except (ValueError, TypeError):
+                        return self.send_json({"error": "Bitte gib gültige Zeiten und ein gültiges Prozentinkrement ein."}, 400)
+                    speed_values = (duration, start_duration, minimum_duration, decrement_percent)
+                    if any(not math.isfinite(value) or round(value, 2) != value for value in speed_values):
+                        return self.send_json({"error": "Zeiten und Prozentinkrement dürfen höchstens zwei Nachkommastellen haben."}, 400)
+                    if duration < 1 or start_duration < 1 or minimum_duration < 1:
+                        return self.send_json({"error": "Die Bombendauer muss mindestens 1 Sekunde betragen."}, 400)
+                    if minimum_duration > start_duration:
+                        return self.send_json({"error": "Die Mindestdauer darf nicht größer als die Startdauer sein."}, 400)
+                    if not 0 < decrement_percent <= 100:
+                        return self.send_json({"error": "Das Verkürzungsinkrement muss größer als 0 und höchstens 100 Prozent sein."}, 400)
                     room["syllable_settings"] = {"mode": mode, "difficulty": difficulty,
                                                  "additionsPerTurn": additions, "noRepeat": bool(settings.get("noRepeat", False))}
                     room["life_settings"] = {"noNewLives": bool(life_settings.get("noNewLives", False)),
                                               "startLives": start_lives, "maxLives": max_lives}
+                    room["speed_settings"] = {"mode": speed_mode, "duration": round(duration, 2),
+                                              "startDuration": round(start_duration, 2),
+                                              "minimumDuration": round(minimum_duration, 2),
+                                              "decrementPercent": round(decrement_percent, 2)}
                     notify_room(room)
-                    return self.send_json({"ok": True, "syllableSettings": room["syllable_settings"]})
+                    return self.send_json({"ok": True, "syllableSettings": room["syllable_settings"],
+                                           "lifeSettings": room["life_settings"], "speedSettings": room["speed_settings"]})
                 if self.path == "/api/leave":
                     if player:
                         was_current = room.get("current") == player_id
@@ -428,7 +482,7 @@ class Handler(SimpleHTTPRequestHandler):
                     })
                     player["display_text"] = word
                     player["display_syllable"] = room["syllable"]
-                    new_round(room)
+                    new_round(room, completed_turn=True, completed_player_id=player_id)
                     return self.send_json({"ok": True})
                 if self.path == "/api/chat":
                     message = str(body.get("message", "")).strip()

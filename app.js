@@ -222,9 +222,17 @@ function syncSyllableSettings(settings, isHost) {
     $("startLives").value = lifeSettings.startLives || 3;
     $("maxLives").value = lifeSettings.maxLives || 5;
     $("maxLives").min = String(lifeSettings.startLives || 3);
+    const speedSettings = roomState?.speedSettings || {};
+    $("speedMode").value = speedSettings.mode || "static";
+    $("staticBombDuration").value = Number(speedSettings.duration ?? 7).toFixed(2);
+    $("startBombDuration").value = Number(speedSettings.startDuration ?? 7).toFixed(2);
+    $("minimumBombDuration").value = Number(speedSettings.minimumDuration ?? 1).toFixed(2);
+    $("speedDecrementPercent").value = Number(speedSettings.decrementPercent ?? 10).toFixed(2);
     $("settingsSaveStatus").textContent = "";
   }
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
+  $("staticDurationRow").classList.toggle("hidden", $("speedMode").value !== "static");
+  $("dynamicDurationSettings").classList.toggle("hidden", $("speedMode").value !== "dynamic");
 }
 function readSyllableSettingsForm() {
   return {
@@ -241,11 +249,27 @@ function readLifeSettingsForm() {
     maxLives: Number($("maxLives").value)
   };
 }
+function readSpeedSettingsForm() {
+  return {
+    mode: $("speedMode").value,
+    duration: Number($("staticBombDuration").value),
+    startDuration: Number($("startBombDuration").value),
+    minimumDuration: Number($("minimumBombDuration").value),
+    decrementPercent: Number($("speedDecrementPercent").value)
+  };
+}
 function lifeSettingsInputsValid() {
   const start = Number($("startLives").value);
   const max = Number($("maxLives").value);
   return Number.isInteger(start) && start >= 1 && start <= 10
     && Number.isInteger(max) && max >= start && max <= 10;
+}
+function speedSettingsInputsValid() {
+  const speed = readSpeedSettingsForm();
+  return [speed.duration, speed.startDuration, speed.minimumDuration, speed.decrementPercent]
+    .every((value) => Number.isFinite(value) && Math.abs(Math.round(value * 100) - value * 100) < 1e-7)
+    && speed.duration >= 1 && speed.startDuration >= 1 && speed.minimumDuration >= 1
+    && speed.minimumDuration <= speed.startDuration && speed.decrementPercent > 0 && speed.decrementPercent <= 100;
 }
 function normalizeLifeSettingsInputs() {
   const startInput = $("startLives"), maxInput = $("maxLives");
@@ -263,10 +287,31 @@ function normalizeLifeSettingsInputs() {
   maxInput.min = String(start);
   return changed;
 }
-function finishLifeSettingsEdit() {
-  const corrected = normalizeLifeSettingsInputs();
+function normalizeSpeedSettingsInputs() {
+  const durationInput = $("staticBombDuration"), startInput = $("startBombDuration");
+  const minimumInput = $("minimumBombDuration"), percentInput = $("speedDecrementPercent");
+  const normalizeTime = (input, fallback) => {
+    const value = Number(input.value);
+    return Number.isFinite(value) && input.value.trim() !== "" ? Math.max(1, Math.round(value * 100) / 100) : fallback;
+  };
+  const duration = normalizeTime(durationInput, 1);
+  const start = normalizeTime(startInput, 1);
+  const minimum = Math.min(start, normalizeTime(minimumInput, 1));
+  const rawPercent = Number(percentInput.value);
+  const percent = Number.isFinite(rawPercent) && percentInput.value.trim() !== ""
+    ? Math.min(100, Math.max(.01, Math.round(rawPercent * 100) / 100))
+    : .01;
+  const previous = [durationInput.value, startInput.value, minimumInput.value, percentInput.value];
+  [durationInput.value, startInput.value, minimumInput.value, percentInput.value] =
+    [duration, start, minimum, percent].map((value) => value.toFixed(2));
+  return previous.some((value, index) => value !== [durationInput.value, startInput.value, minimumInput.value, percentInput.value][index]);
+}
+function finishNumberSettingsEdit() {
+  const correctedLife = normalizeLifeSettingsInputs();
+  const correctedSpeed = normalizeSpeedSettingsInputs();
+  const corrected = correctedLife || correctedSpeed;
   if (corrected) markSyllableSettingsDirty();
-  else if (syllableSettingsDirty && lifeSettingsInputsValid()) {
+  else if (syllableSettingsDirty && lifeSettingsInputsValid() && speedSettingsInputsValid()) {
     clearTimeout(syllableSettingsSaveTimer);
     syllableSettingsSaveTimer = setTimeout(() => saveSyllableSettingsNow().catch(() => {}), 80);
   }
@@ -278,7 +323,7 @@ async function saveSyllableSettingsNow() {
   if (!syllableSettingsDirty) return;
   const version = syllableSettingsEditVersion;
   $("settingsSaveStatus").textContent = "Speichere …";
-  const savePromise = request("settings", { code, playerId, syllableSettings: readSyllableSettingsForm(), lifeSettings: readLifeSettingsForm() })
+  const savePromise = request("settings", { code, playerId, syllableSettings: readSyllableSettingsForm(), lifeSettings: readLifeSettingsForm(), speedSettings: readSpeedSettingsForm() })
     .then(() => {
       if (version === syllableSettingsEditVersion) {
         syllableSettingsDirty = false;
@@ -299,20 +344,28 @@ function markSyllableSettingsDirty() {
   syllableSettingsEditVersion += 1;
   $("settingsSaveStatus").textContent = "Änderung erkannt · wird gespeichert …";
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
+  $("staticDurationRow").classList.toggle("hidden", $("speedMode").value !== "static");
+  $("dynamicDurationSettings").classList.toggle("hidden", $("speedMode").value !== "dynamic");
   clearTimeout(syllableSettingsSaveTimer);
   syllableSettingsSaveTimer = setTimeout(() => {
-    if (!lifeSettingsInputsValid() && [$("startLives"), $("maxLives")].includes(document.activeElement)) {
-      $("settingsSaveStatus").textContent = "Wird nach Verlassen des Lebensfelds gespeichert";
+    const numericFields = [$("startLives"), $("maxLives"), $("staticBombDuration"), $("startBombDuration"), $("minimumBombDuration"), $("speedDecrementPercent")];
+    const valid = lifeSettingsInputsValid() && speedSettingsInputsValid();
+    if (numericFields.includes(document.activeElement)) {
+      $("settingsSaveStatus").textContent = "Wird nach Verlassen des Zahlenfelds gespeichert";
       return;
     }
-    if (!lifeSettingsInputsValid()) normalizeLifeSettingsInputs();
+    if (!valid) {
+      normalizeLifeSettingsInputs();
+      normalizeSpeedSettingsInputs();
+    }
     saveSyllableSettingsNow().catch(() => {});
   }, 350);
 }
 $("syllableSettingsForm").addEventListener("input", markSyllableSettingsDirty);
 $("syllableSettingsForm").addEventListener("change", markSyllableSettingsDirty);
-$("startLives").addEventListener("blur", finishLifeSettingsEdit);
-$("maxLives").addEventListener("blur", finishLifeSettingsEdit);
+for (const id of ["startLives", "maxLives", "staticBombDuration", "startBombDuration", "minimumBombDuration", "speedDecrementPercent"]) {
+  $(id).addEventListener("blur", finishNumberSettingsEdit);
+}
 $("syllableSettingsForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   saveSyllableSettingsNow().catch(() => {});
