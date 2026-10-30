@@ -108,7 +108,8 @@ async function leaveGameFromLogo(event) {
   location.assign("/");
 }
 $("brandHome").onclick = leaveGameFromLogo;
-$("gameBrandHome").onclick = leaveGameFromLogo;
+$("leaveRoundButton").onclick = leaveGameFromLogo;
+$("startButtonBottom").onclick = async () => { try { await request("start", { code, playerId }); await poll(); } catch { } };
 window.addEventListener("pagehide", () => {
   if (!code || !playerId) return;
   const payload = new Blob([JSON.stringify({ code, playerId })], { type: "application/json" });
@@ -181,7 +182,6 @@ $("enterButton").onclick = async () => {
   finally { $("enterButton").disabled = false; }
 };
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
-$("startButton").onclick = async () => { try { await request("start", { code, playerId }); await poll(); } catch { } };
 $("wordInput").addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); $("wordForm").requestSubmit(); }
 });
@@ -334,7 +334,10 @@ function render(state) {
   if (gainedTurn) typingSequence = 0;
   $("syllable").textContent = state.syllable || "···";
   $("playerCount").textContent = state.players.length;
-  $("startButton").classList.toggle("hidden", state.phase !== "lobby" || !state.players.length || state.players[0]?.id !== playerId);
+  const isHost = state.players[0]?.id === playerId;
+  $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby");
+  $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby");
+  $("startButtonBottom").classList.toggle("hidden", state.phase !== "lobby" || !state.players.length || !isHost);
   $("wordInput").disabled = !mine;
   $("wordForm").classList.toggle("inactive", !mine);
   if (gainedTurn) requestAnimationFrame(() => $("wordInput").focus());
@@ -364,7 +367,7 @@ function render(state) {
     if (earned < letterCycle) claimLifeReward(earned + 1);
   }
   renderAlphabet(localLetters);
-  $("playersList").innerHTML = state.players.map((p, i) => `<div class="player-row">${avatarMarkup(p, "mini-avatar", i)}<div class="player-info"><span>${escapeHtml(p.name)}${p.id === playerId ? " (Du)" : ""}</span><small>${p.id === state.players[0]?.id ? "Spielleitung" : p.lives ? "Im Spiel" : "Ausgeschieden"}</small><small class="player-score">${formatScore(p.score)}</small></div></div>`).join("");
+  $("playersList").innerHTML = state.players.map((p, i) => `<div class="player-row">${avatarMarkup(p, "mini-avatar", i)}<div class="player-info"><span class="player-name${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${p.id === state.players[0]?.id ? "<small>Host</small>" : ""}<small class="player-score">${formatScore(p.score)}</small></div></div>`).join("");
   const latestChat = state.chat[state.chat.length - 1];
   const latestChatKey = latestChat ? `${latestChat.at}:${latestChat.name}:${latestChat.imageId || ""}` : "";
   if (state.chat.length !== previousChatCount || latestChatKey !== previousChatKey) { const box = $("chatMessages"); box.innerHTML = state.chat.map((item) => `<div class="chat-message"><strong>${escapeHtml(item.name)}</strong>${item.message ? `<p>${linkifyChatText(item.message)}</p>` : ""}${item.imageId ? `<img class="chat-image" src="/api/chat-image?code=${encodeURIComponent(code)}&imageId=${encodeURIComponent(item.imageId)}" alt="Bild von ${escapeHtml(item.name)}" loading="lazy">` : ""}</div>`).join(""); box.scrollTop = box.scrollHeight; previousChatCount = state.chat.length; previousChatKey = latestChatKey; }
@@ -448,7 +451,7 @@ function renderSeats(players, currentId, currentSyllable) {
             ? `<span class="skull-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg></span>`
             : `<span class="wrong-mark" ${markStyle} aria-hidden="true">×</span>`
       : "";
-    return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}${eliminationDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}${eliminatedClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
+    return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}${eliminationDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}${eliminatedClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
   }).join("");
 
 }
