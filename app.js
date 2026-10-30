@@ -454,6 +454,25 @@ function renderSeats(players, currentId, currentSyllable) {
     return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${impactDelay.slice(1)}${correctPulseDelay}${eliminationDelay}"><span class="seat-lives">${"♥".repeat(p.lives)}</span><span class="seat-name${impactNameClass}${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${correctPulseClass}${eliminatedClass}`, i, markHtml)}<span class="seat-metrics"><span class="seat-score">${formatScore(p.score)}</span></span>${renderSeatWord(seatText, seatSyllable, isCurrentWord, success)}</div>`;
   }).join("");
 
+  if (count >= 4) {
+    const topSeat = [...orbit.querySelectorAll(".player-seat")].reduce((highest, seat) => {
+      const avatar = seat.querySelector(".avatar");
+      const highestAvatar = highest?.querySelector(".avatar");
+      return !highestAvatar || (avatar && avatar.getBoundingClientRect().top < highestAvatar.getBoundingClientRect().top)
+        ? seat
+        : highest;
+    }, null);
+    const topAvatar = topSeat?.querySelector(".avatar");
+    if (topSeat && topAvatar) {
+      const bombRect = bomb.getBoundingClientRect();
+      const bombCenterX = bombRect.left + bombRect.width / 2;
+      const avatarRect = topAvatar.getBoundingClientRect();
+      const avatarCenterX = avatarRect.left + avatarRect.width / 2;
+      const currentLeft = Number.parseFloat(getComputedStyle(topSeat).left) || 0;
+      topSeat.style.left = `${currentLeft + bombCenterX - avatarCenterX}px`;
+    }
+  }
+
 }
 function loadAlphabetProgress() {
   alphabetStorageKey = `bomb-alphabet:${code}:${playerId}`;
