@@ -93,7 +93,6 @@ def new_round(room):
     current_player = active[room.get("turn", 0) % len(active)]
     room["current"] = current_player["id"]
     current_player["draft"] = ""
-    current_player["display_text"] = ""
     current_player["typing_sequence"] = 0
     current_player["typing_started_at"] = None
     room["turn"] = (room.get("turn", 0) + 1) % len(active)
@@ -309,6 +308,8 @@ class Handler(SimpleHTTPRequestHandler):
                     draft = " ".join(str(body.get("text", "")).split())[:44]
                     if draft and player.get("typing_started_at") is None:
                         player["typing_started_at"] = time.time()
+                    if draft:
+                        player["display_text"] = ""
                     player["draft"] = draft
                     notify_room(room)
                     return self.send_json({"ok": True})

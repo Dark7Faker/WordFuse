@@ -184,11 +184,33 @@ $("enterButton").onclick = async () => {
   finally { $("enterButton").disabled = false; }
 };
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
+const settingsBackdrop = $("settingsBackdrop");
+function closeSettings() {
+  settingsBackdrop.classList.add("hidden");
+  settingsBackdrop.setAttribute("aria-hidden", "true");
+  $("openSettings").focus();
+}
+$("openSettings").onclick = () => {
+  settingsBackdrop.classList.remove("hidden");
+  settingsBackdrop.setAttribute("aria-hidden", "false");
+  $("closeSettings").focus();
+};
+$("closeSettings").onclick = closeSettings;
+settingsBackdrop.addEventListener("click", (event) => { if (event.target === settingsBackdrop) closeSettings(); });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !settingsBackdrop.classList.contains("hidden")) closeSettings();
+});
 $("wordInput").addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); $("wordForm").requestSubmit(); }
 });
 $("wordInput").addEventListener("input", () => {
   const value = $("wordInput").value.replace(/\s+/g, " ").slice(0, 44);
+  if (value) {
+    document.querySelectorAll(`.score-overlay[data-player-id="${CSS.escape(playerId)}"]`).forEach((overlay) => {
+      overlay.classList.add("score-overlay-out");
+      setTimeout(() => overlay.remove(), 190);
+    });
+  }
   renderLocalDraft(value);
   if (isMyTurn && roomState) {
     const sequence = ++typingSequence;
@@ -198,7 +220,6 @@ $("wordInput").addEventListener("input", () => {
 $("wordForm").onsubmit = async (event) => {
   event.preventDefault(); const input = $("wordInput"), word = input.value.trim(); if (!word) return;
   input.value = "";
-  renderLocalDraft("");
   try { await request("word", { code, playerId, word, lifeEarned: willEarnLife(word) }); consumeLocalLetters(word); await poll(); }
   catch { await poll(); }
 };
@@ -335,7 +356,6 @@ function render(state) {
   if (!mine && isMyTurn) $("wordInput").value = "";
   if (gainedTurn) typingSequence = 0;
   $("syllable").textContent = state.syllable || "···";
-  $("playerCount").textContent = state.players.length;
   const isHost = state.players[0]?.id === playerId;
   $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby");
   $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby");
@@ -479,10 +499,12 @@ function renderSeats(players, currentId, currentSyllable) {
     const x = center + radiusXPercent * Math.cos(angle);
     const topSeatLift = count >= 3 && i === 0 ? Math.min(70, board.clientHeight * .14) : 0;
     const y = center + radiusYPercent * Math.sin(angle) - topSeatLift / board.clientHeight * 100;
-    const seatText = (p.id === currentId && p.id === playerId && isMyTurn ? $("wordInput").value : (p.displayText || p.draft || "")).replace(/\s+/g, " ").slice(0, 44);
-    const seatSyllable = p.id === currentId ? currentSyllable : p.displaySyllable;
+    const typedText = p.id === currentId && p.id === playerId && isMyTurn ? $("wordInput").value : "";
+    const hasNewDraft = Boolean(typedText || p.draft);
+    const seatText = (typedText || p.draft || p.displayText || "").replace(/\s+/g, " ").slice(0, 44);
+    const seatSyllable = p.id === currentId && hasNewDraft ? currentSyllable : p.displaySyllable;
     const success = wordSuccessAnimations.get(p.id);
-    const isCurrentWord = p.id === currentId || Boolean(success);
+    const isCurrentWord = (p.id === currentId && hasNewDraft) || Boolean(success);
     const impact = lifeImpactAnimations.get(p.id);
     const impactElapsed = impact ? performance.now() - impact.startedAt : LIFE_IMPACT_DURATION;
     const impactActive = impact && impactElapsed < LIFE_IMPACT_DURATION;
@@ -632,6 +654,7 @@ function showScoreAnimation(details) {
   const centerX = wordRect.left + wordRect.width / 2 - boardRect.left;
   const overlay = document.createElement("div");
   overlay.className = "score-overlay";
+  overlay.dataset.playerId = details.playerId;
   const metrics = [
     { from: details.comboBefore, to: details.comboAfter, duration: 1050, format: (number) => `${Math.round(number)}x`, position: "left", baseSize: 23, closeness: Math.min(1, details.comboAfter / 50) },
     { from: 0, to: details.wordLength, duration: 650, format: (number) => `${Math.round(number)}`, position: "right", baseSize: 27, closeness: Math.min(1, details.wordLength / 25) },
