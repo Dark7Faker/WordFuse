@@ -74,6 +74,23 @@ def finish_round(room, winner):
     cutoff = time.time() - PLAYER_OFFLINE_SECONDS
     room["players"] = [p for p in room["players"]
                        if p.get("last_seen", time.time()) >= cutoff]
+    spectators = [p for p in room.get("spectators", [])
+                  if p.get("last_seen", time.time()) >= cutoff]
+    room["spectators"] = []
+    for spectator in spectators:
+        if len(room["players"]) >= 10:
+            break
+        player = dict(spectator)
+        player["lives"] = 0
+        player["score"] = 0
+        player["combo"] = 1
+        player["life_rewards"] = 0
+        player["draft"] = ""
+        player["display_text"] = ""
+        player["display_syllable"] = ""
+        player["typing_started_at"] = None
+        player["spectator_spawn"] = True
+        room["players"].append(player)
     room["phase"] = "lobby"
     room["winner"] = winner_name
     room["winner_id"] = winner_id
@@ -176,6 +193,7 @@ def begin_game(room):
     room["turn"] = 0
     for player in room["players"]:
         player["lives"] = room["round_life_settings"]["startLives"]
+        player["spectator_spawn"] = False
         player["score"] = 0
         player["combo"] = 1
         player["life_rewards"] = 0
@@ -203,6 +221,7 @@ def public_room(room, event_since=0):
                 "displayText": p.get("display_text", ""),
                 "displaySyllable": p.get("display_syllable", ""),
                 "lifeRewards": p.get("life_rewards", 0),
+                "spectatorSpawn": p.get("spectator_spawn", False),
                 "score": p.get("score", 0), "combo": p.get("combo", 1)} for p in room["players"]]
     return {"code": room["code"], "phase": room["phase"], "players": players,
             "current": room.get("current"), "syllable": room.get("syllable", ""),
@@ -211,6 +230,7 @@ def public_room(room, event_since=0):
             "winnerId": room.get("winner_id"),
             "revision": room.get("revision", 0), "turnId": room.get("turn_id", 0),
             "gameId": room.get("game_id", 0),
+            "spectators": [{"id": p["id"], "name": p["name"]} for p in room.get("spectators", [])],
             "soundEventId": room.get("sound_event_id", 0),
             "soundEvents": [event for event in room.get("sound_events", []) if event["id"] > event_since],
             "chat": room["chat"][-40:], "usedCount": len(room.get("used", [])),
@@ -285,8 +305,9 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"error": "Raum nicht gefunden"}, 404)
                 player_id = query.get("playerId", "")
                 player = next((p for p in room["players"] if p["id"] == player_id), None)
-                if player:
-                    player["last_seen"] = time.time()
+                spectator = next((p for p in room.get("spectators", []) if p["id"] == player_id), None)
+                if player or spectator:
+                    (player or spectator)["last_seen"] = time.time()
                 since = query.get("since")
                 if since is not None and int(since) == room.get("revision", 0):
                     if room["phase"] == "playing":
@@ -314,7 +335,7 @@ class Handler(SimpleHTTPRequestHandler):
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
-                    ROOMS[code] = {"code": code, "players": [player], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "speed_settings": dict(DEFAULT_SPEED_SETTINGS), "round_syllables": None, "round_life_settings": None, "round_speed_settings": None, "speed_cycle_pending": []}
+                    ROOMS[code] = {"code": code, "players": [player], "spectators": [], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "speed_settings": dict(DEFAULT_SPEED_SETTINGS), "round_syllables": None, "round_life_settings": None, "round_speed_settings": None, "speed_cycle_pending": []}
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
                 room = ROOMS.get(code)
@@ -322,6 +343,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"error": "Raum nicht gefunden."}, 404)
                 player_id = str(body.get("playerId", ""))
                 player = next((p for p in room["players"] if p["id"] == player_id), None)
+                spectator = next((p for p in room.get("spectators", []) if p["id"] == player_id), None)
                 if self.path == "/api/settings":
                     if not player or room["players"][0]["id"] != player_id:
                         return self.send_json({"error": "Nur der Host kann die Einstellungen ändern."}, 403)
@@ -387,19 +409,31 @@ class Handler(SimpleHTTPRequestHandler):
                             notify_room(room)
                         else:
                             ROOM_CHANGED.notify_all()
+                    else:
+                        spectators = room.get("spectators", [])
+                        spectator = next((p for p in spectators if p["id"] == player_id), None)
+                        if spectator:
+                            spectators.remove(spectator)
+                            notify_room(room)
                     return self.send_json({"ok": True})
                 if self.path == "/api/join":
                     name = str(body.get("name", "")).strip()[:20]
                     if not name:
                         return self.send_json({"error": "Bitte gib einen Namen ein."}, 400)
-                    if room["phase"] != "lobby":
-                        return self.send_json({"error": "Die Runde läuft bereits."}, 400)
-                    if len(room["players"]) >= 10:
+                    spectators = room.setdefault("spectators", [])
+                    if len(room["players"]) + len(spectators) >= 10:
                         return self.send_json({"error": "Der Raum ist voll (maximal 10 Spieler)."}, 400)
-                    if any(p["name"].casefold() == name.casefold() for p in room["players"]):
+                    if any(p["name"].casefold() == name.casefold()
+                           for p in room["players"] + spectators):
                         return self.send_json({"error": "Dieser Name ist bereits vergeben."}, 400)
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
+                    if room["phase"] == "playing":
+                        spectators.append(player)
+                        notify_room(room)
+                        return self.send_json({"code": code, "playerId": player["id"], "spectator": True})
+                    if room["phase"] != "lobby":
+                        return self.send_json({"error": "Diesem Raum kann gerade nicht beigetreten werden."}, 400)
                     room["players"].append(player)
                     notify_room(room)
                     return self.send_json({"code": code, "playerId": player["id"]})
@@ -498,13 +532,14 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(message.split()) > MAX_CHAT_WORDS:
                         return self.send_json({"error": "Pro Chatnachricht sind höchstens 200 Wörter erlaubt."}, 400)
                     image_data, image_type = parse_avatar(body.get("image"))
-                    if not player or (not message and not image_data):
+                    speaker = player or spectator
+                    if not speaker or (not message and not image_data):
                         return self.send_json({"error": "Bitte gib eine Nachricht ein oder wähle ein Bild aus."}, 400)
                     image_id = None
                     if image_data:
                         image_id = secrets.token_hex(8)
                         room.setdefault("chat_images", {})[image_id] = (image_data, image_type)
-                    room["chat"].append({"name": player["name"], "message": message, "imageId": image_id, "at": time.time()})
+                    room["chat"].append({"name": speaker["name"], "message": message, "imageId": image_id, "at": time.time()})
                     room["chat"] = room["chat"][-40:]
                     retained_images = {item["imageId"] for item in room["chat"] if item.get("imageId")}
                     room["chat_images"] = {key: value for key, value in room["chat_images"].items() if key in retained_images}

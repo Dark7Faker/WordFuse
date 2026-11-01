@@ -493,7 +493,8 @@ function render(state) {
     roundRestartPresentation = {
       gameId: nextGameId,
       winnerId: previousState.winnerId,
-      eliminatedIds: new Set(previousState.players.filter((player) => player.lives <= 0).map((player) => player.id)),
+      revivedIds: new Set(previousState.players.filter((player) => player.lives <= 0).map((player) => player.id)),
+      eliminatedIds: new Set(previousState.players.filter((player) => player.lives <= 0 && !player.spectatorSpawn).map((player) => player.id)),
       startedAt: performance.now(),
     };
   }
@@ -767,6 +768,7 @@ function renderSeats(players, currentId, currentSyllable, winnerId = null, resta
     const eliminationElapsed = eliminationFade ? performance.now() - eliminationFade.startedAt : Infinity;
     const eliminationFading = p.lives === 0 && eliminationFade && eliminationElapsed < 700 && !winnerRestoring;
     if (eliminationFade && !eliminationFading) eliminationFadeAnimations.delete(p.id);
+    const isRestartRevived = Boolean(winnerRestoring && restartPresentation?.revivedIds.has(p.id));
     const isRestartDead = Boolean(winnerRestoring && restartPresentation?.eliminatedIds.has(p.id));
     const shouldShowEliminated = p.lives === 0 && !winnerRestoring && !(roomState?.phase === "lobby" && !winnerId);
     const eliminatedClass = shouldShowEliminated
@@ -799,7 +801,7 @@ function renderSeats(players, currentId, currentSyllable, winnerId = null, resta
     const otherWordWinnerClass = winnerId
       ? winnerTransitioning ? " winner-input-fading" : " winner-input-hidden"
       : "";
-    const restartAvatarClass = isRestartDead ? " round-restart-avatar" : "";
+    const restartAvatarClass = isRestartRevived ? " round-restart-avatar" : "";
     return `<div class="player-seat${p.id === currentId ? " current" : ""}${eliminatedSeatClass}${winnerClass}" data-player-id="${escapeHtml(p.id)}" style="left:${x}%;top:${y}%;${winnerMarkupStyle}${gameStatsDelay}"><span class="seat-lives${livesClass}${gameStatsClass}">${"♥".repeat(p.lives)}</span><span class="seat-name${nameClass}${impactNameClass}${p.id === playerId ? " own-player-name" : ""}">${escapeHtml(p.name)}</span>${avatarMarkup(p, `avatar${impactAvatarClass}${eliminatedClass}${restartAvatarClass}${isWinner ? " winner-avatar" : ""}`, i, `${markHtml}${crown}`)}<span class="seat-metrics${gameStatsClass}"><span class="seat-score">${formatScore(p.score)}</span></span>${isWinner ? `<span class="winner-word${winnerWordClass}">${escapeHtml(seatText)}</span>` : renderSeatWord(seatText, seatSyllable, isCurrentWord, success, otherWordWinnerClass)}</div>`;
   }).join("");
 
