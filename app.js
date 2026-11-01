@@ -570,7 +570,8 @@ function render(state) {
     : null;
   $("syllable").textContent = state.syllable || "···";
   $("bomb").classList.toggle("winner-bomb", Boolean(winner));
-  const isHost = state.players[0]?.id === playerId;
+  const hostId = state.hostId ?? state.players[0]?.id;
+  const isHost = hostId === playerId;
   $("openSettings").classList.remove("hidden");
   syncSyllableSettings(state.syllableSettings, isHost);
   const lifeRules = state.phase === "playing" ? state.roundLifeSettings : state.lifeSettings;
@@ -614,12 +615,12 @@ function render(state) {
     if (earned < letterCycle) claimLifeReward(earned + 1);
   }
   renderAlphabet(localLetters);
-  renderRankedPlayers(state.players, state.phase, gameStartElapsed);
+  renderRankedPlayers(state.players, state.phase, gameStartElapsed, hostId);
   const latestChat = state.chat[state.chat.length - 1];
   const latestChatKey = latestChat ? `${latestChat.at}:${latestChat.name}:${latestChat.imageId || ""}` : "";
   if (state.chat.length !== previousChatCount || latestChatKey !== previousChatKey) { const box = $("chatMessages"); box.innerHTML = state.chat.map((item) => `<div class="chat-message"><strong>${escapeHtml(item.name)}</strong>${item.message ? `<p>${linkifyChatText(item.message)}</p>` : ""}${item.imageId ? `<img class="chat-image" src="/api/chat-image?code=${encodeURIComponent(code)}&imageId=${encodeURIComponent(item.imageId)}" alt="Bild von ${escapeHtml(item.name)}" loading="lazy">` : ""}</div>`).join(""); box.scrollTop = box.scrollHeight; previousChatCount = state.chat.length; previousChatKey = latestChatKey; }
 }
-function renderRankedPlayers(players, phase = "lobby", startElapsed = Infinity) {
+function renderRankedPlayers(players, phase = "lobby", startElapsed = Infinity, hostId = players[0]?.id) {
   const container = $("playersList");
   const ordered = players
     .map((player, originalIndex) => ({ player, originalIndex }))
@@ -657,7 +658,7 @@ function renderRankedPlayers(players, phase = "lobby", startElapsed = Infinity) 
     const scoreText = scoreAnimation && roomScoreAnimations.has(player.id) ? formatScore(roomScore, true) : formatScore(player.score);
     const statClass = phase !== "playing" ? " lobby-stat-hidden" : startElapsed < GAME_START_REVEAL_DURATION ? " game-stat-entering" : "";
     const statStyle = statClass.includes("game-stat-entering") ? ` style="--game-stat-delay:-${startElapsed}ms"` : "";
-    const markup = `<span class="rank-number${rank === 1 ? " rank-first" : ""}" aria-label="Platz ${rank}">${rank}</span>${avatarMarkup(player, "mini-avatar", originalIndex)}<div class="player-info"><div class="player-heading"><span class="player-name${player.id === playerId ? " own-player-name" : ""}">${escapeHtml(player.name)}</span>${player.id === players[0]?.id ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score${statClass}"${statStyle}>${scoreText}</small></div>`;
+    const markup = `<span class="rank-number${rank === 1 ? " rank-first" : ""}" aria-label="Platz ${rank}">${rank}</span>${avatarMarkup(player, "mini-avatar", originalIndex)}<div class="player-info"><div class="player-heading"><span class="player-name${player.id === playerId ? " own-player-name" : ""}">${escapeHtml(player.name)}</span>${player.id === hostId ? "<small class=\"player-host\">Host</small>" : ""}</div><small class="player-score${statClass}"${statStyle}>${scoreText}</small></div>`;
     if (row.dataset.renderedMarkup !== markup) {
       row.innerHTML = markup;
       row.dataset.renderedMarkup = markup;

@@ -35,6 +35,15 @@ def notify_room(room):
     ROOM_CHANGED.notify_all()
 
 
+def get_host_id(room):
+    player_ids = {player["id"] for player in room.get("players", [])}
+    host_id = room.get("host_id")
+    if host_id not in player_ids:
+        host_id = room["players"][0]["id"] if room.get("players") else None
+        room["host_id"] = host_id
+    return host_id
+
+
 def emit_sound(room, sound, score_event=None):
     event_id = room.get("sound_event_id", 0) + 1
     room["sound_event_id"] = event_id
@@ -91,6 +100,7 @@ def finish_round(room, winner):
         player["typing_started_at"] = None
         player["spectator_spawn"] = True
         room["players"].append(player)
+    get_host_id(room)
     room["phase"] = "lobby"
     room["winner"] = winner_name
     room["winner_id"] = winner_id
@@ -205,8 +215,67 @@ def begin_game(room):
     new_round(room)
 
 
+def prune_disconnected_members(room, now=None):
+    now = time.time() if now is None else now
+    cutoff = now - PLAYER_OFFLINE_SECONDS
+    stale_players = [p for p in room["players"] if p.get("last_seen", now) < cutoff]
+    stale_spectators = [p for p in room.get("spectators", []) if p.get("last_seen", now) < cutoff]
+    if not stale_players and not stale_spectators:
+        return
+
+    stale_ids = {p["id"] for p in stale_players}
+    previous_active = [p for p in room["players"] if p.get("lives", 0) > 0]
+    turn_index = room.get("turn", 0) % len(previous_active) if previous_active else 0
+    next_player_id = previous_active[turn_index]["id"] if previous_active else None
+    current_was_removed = room.get("current") in stale_ids
+    removed_current_id = room.get("current") if current_was_removed else None
+    room["players"] = [p for p in room["players"] if p["id"] not in stale_ids]
+    room["spectators"] = [p for p in room.get("spectators", []) if p not in stale_spectators]
+    get_host_id(room)
+
+    if room["phase"] == "playing" and stale_players:
+        room["speed_cycle_pending"] = [player_id for player_id in room.get("speed_cycle_pending", [])
+                                        if player_id not in stale_ids]
+        if current_was_removed:
+            room["current"] = None
+            if room["players"]:
+                active_after_removal = [p for p in room["players"] if p.get("lives", 0) > 0]
+                if next_player_id in {p["id"] for p in active_after_removal}:
+                    room["turn"] = next(i for i, p in enumerate(active_after_removal)
+                                         if p["id"] == next_player_id)
+                elif active_after_removal:
+                    room["turn"] %= len(active_after_removal)
+                new_round(room, completed_turn=True, completed_player_id=removed_current_id)
+            else:
+                finish_round(room, None)
+            return
+
+        active = [p for p in room["players"] if p.get("lives", 0) > 0]
+        if not active:
+            finish_round(room, max(room["players"], key=lambda p: p.get("score", 0), default=None))
+            return
+        if len(active) == 1 and all(active[0].get("score", 0) > p.get("score", 0)
+                                    for p in room["players"] if p["id"] != active[0]["id"]):
+            finish_round(room, active[0])
+            return
+        active_ids = {p["id"] for p in active}
+        if next_player_id in active_ids:
+            room["turn"] = next(i for i, player in enumerate(active) if player["id"] == next_player_id)
+        else:
+            room["turn"] %= len(active)
+        room["speed_cycle_pending"] = [player_id for player_id in room.get("speed_cycle_pending", [])
+                                        if player_id in active_ids]
+
+    if not room["players"] and not room.get("spectators"):
+        ROOMS.pop(room["code"], None)
+        ROOM_CHANGED.notify_all()
+    else:
+        notify_room(room)
+
+
 def public_room(room, event_since=0):
     now = time.time()
+    prune_disconnected_members(room, now)
     if room["phase"] == "playing" and now >= room["deadline"]:
         player = next((p for p in room["players"] if p["id"] == room["current"]), None)
         if player:
@@ -228,6 +297,7 @@ def public_room(room, event_since=0):
             "secondsLeft": max(0, round(room.get("deadline", 0) - now)),
             "seconds": room["seconds"], "winner": room.get("winner"),
             "winnerId": room.get("winner_id"),
+            "hostId": get_host_id(room),
             "revision": room.get("revision", 0), "turnId": room.get("turn_id", 0),
             "gameId": room.get("game_id", 0),
             "spectators": [{"id": p["id"], "name": p["name"]} for p in room.get("spectators", [])],
@@ -314,7 +384,7 @@ class Handler(SimpleHTTPRequestHandler):
                         remaining = max(0, room.get("deadline", 0) - time.time())
                     else:
                         remaining = 20
-                    ROOM_CHANGED.wait(timeout=min(5, remaining) if remaining else 0)
+                    ROOM_CHANGED.wait(timeout=min(1, remaining) if remaining else 0)
                     room = ROOMS.get(code)
                     if not room:
                         return self.send_json({"error": "Raum nicht gefunden"}, 404)
@@ -335,7 +405,7 @@ class Handler(SimpleHTTPRequestHandler):
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
-                    ROOMS[code] = {"code": code, "players": [player], "spectators": [], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "speed_settings": dict(DEFAULT_SPEED_SETTINGS), "round_syllables": None, "round_life_settings": None, "round_speed_settings": None, "speed_cycle_pending": []}
+                    ROOMS[code] = {"code": code, "players": [player], "host_id": player["id"], "spectators": [], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "speed_settings": dict(DEFAULT_SPEED_SETTINGS), "round_syllables": None, "round_life_settings": None, "round_speed_settings": None, "speed_cycle_pending": []}
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
                 room = ROOMS.get(code)
@@ -345,7 +415,7 @@ class Handler(SimpleHTTPRequestHandler):
                 player = next((p for p in room["players"] if p["id"] == player_id), None)
                 spectator = next((p for p in room.get("spectators", []) if p["id"] == player_id), None)
                 if self.path == "/api/settings":
-                    if not player or room["players"][0]["id"] != player_id:
+                    if not player or get_host_id(room) != player_id:
                         return self.send_json({"error": "Nur der Host kann die Einstellungen ändern."}, 403)
                     settings = body.get("syllableSettings", {})
                     life_settings = body.get("lifeSettings", room.get("life_settings", DEFAULT_LIFE_SETTINGS))
@@ -401,6 +471,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if player:
                         was_current = room.get("current") == player_id
                         room["players"].remove(player)
+                        get_host_id(room)
                         if not room["players"]:
                             ROOMS.pop(code, None)
                         elif was_current and room["phase"] == "playing":
@@ -417,6 +488,7 @@ class Handler(SimpleHTTPRequestHandler):
                             notify_room(room)
                     return self.send_json({"ok": True})
                 if self.path == "/api/join":
+                    prune_disconnected_members(room)
                     name = str(body.get("name", "")).strip()[:20]
                     if not name:
                         return self.send_json({"error": "Bitte gib einen Namen ein."}, 400)
@@ -438,7 +510,7 @@ class Handler(SimpleHTTPRequestHandler):
                     notify_room(room)
                     return self.send_json({"code": code, "playerId": player["id"]})
                 if self.path == "/api/start":
-                    if not room["players"] or room["players"][0]["id"] != player_id:
+                    if not room["players"] or get_host_id(room) != player_id:
                         return self.send_json({"error": "Nur der Spielleiter kann starten."}, 403)
                     if len(room["players"]) < 2:
                         return self.send_json({"error": "Zum Spielen braucht ihr mindestens zwei Personen."}, 400)
