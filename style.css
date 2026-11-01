@@ -515,7 +515,7 @@
 .player-seat .seat-name.impact-shake{animation:profileLifeImpact .58s cubic-bezier(.25,.75,.35,1) var(--impact-delay,0s) both}
 @keyframes profileLifeImpact{0%,100%{transform:translateX(0) rotate(0)}12%{transform:translateX(-7px) rotate(-6deg)}25%{transform:translateX(8px) rotate(6deg)}39%{transform:translateX(-6px) rotate(-4deg)}54%{transform:translateX(4px) rotate(3deg)}70%{transform:translateX(-3px) rotate(-2deg)}85%{transform:translateX(1px) rotate(.5deg)}}
 .player-seat .avatar{position:relative}
-.player-seat .avatar .wrong-mark,.player-seat .avatar .locked-mark,.player-seat .avatar .correct-mark,.player-seat .avatar .skull-mark{position:absolute;z-index:5;inset:-8%;display:grid;place-items:center;color:#ff3658;font:900 1.55em/1 var(--display);text-shadow:0 0 4px #fff,0 0 10px #ff244f,0 0 24px #ff1748,0 0 38px #ed0038;opacity:0;transform:scale(.15) rotate(-150deg);pointer-events:none;animation:wrongMark .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
+.player-seat .avatar .wrong-mark,.player-seat .avatar .locked-mark,.player-seat .avatar .skull-mark{position:absolute;z-index:5;inset:-8%;display:grid;place-items:center;color:#ff3658;font:900 1.55em/1 var(--display);text-shadow:0 0 4px #fff,0 0 10px #ff244f,0 0 24px #ff1748,0 0 38px #ed0038;opacity:0;transform:scale(.15) rotate(-150deg);pointer-events:none;animation:wrongMark .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
 .player-seat .avatar .wrong-mark{inset:auto;left:50%;top:46%;font-size:3em;line-height:1;text-align:center;animation:wrongMarkCentered .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
 .player-seat .avatar .locked-mark svg{width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #ff244f) drop-shadow(0 0 12px #ff1748)}
 .player-seat .avatar .skull-mark svg{width:1.55em;height:1.55em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #ff244f) drop-shadow(0 0 12px #ff1748)}
@@ -528,10 +528,10 @@
 @keyframes profileAvatarFade{from{filter:grayscale(0);opacity:1}to{filter:grayscale(1);opacity:.45}}
 @keyframes profileNameEliminate{0%{opacity:1;transform:translateX(0) rotate(0)}12%{opacity:.82;transform:translateX(-7px) rotate(-6deg)}25%{opacity:.68;transform:translateX(8px) rotate(6deg)}39%{opacity:.55;transform:translateX(-6px) rotate(-4deg)}54%{opacity:.44;transform:translateX(4px) rotate(3deg)}70%{opacity:.37;transform:translateX(-3px) rotate(-2deg)}85%{opacity:.33;transform:translateX(1px) rotate(.5deg)}100%{opacity:.32;transform:translateX(0) rotate(0)}}
 @keyframes profileMetricFade{from{opacity:1}to{opacity:.32}}
-.player-seat .avatar .correct-mark{color:#54ff91;text-shadow:0 0 4px #d5ffe2,0 0 10px #42ff82,0 0 24px #00d95b,0 0 38px #00a843}
-.player-seat .avatar .correct-mark svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #42ff82) drop-shadow(0 0 12px #00d95b)}
 .player-seat .avatar.correct-pulse{animation:correctAvatarPulse .48s ease-in-out var(--correct-pulse-delay,0s) both}
 @keyframes correctAvatarPulse{0%,100%{transform:scale(1)}42%{transform:scale(1.16)}68%{transform:scale(1.08)}}
+.player-seat .avatar .correct-mark{position:absolute;z-index:5;inset:-8%;display:grid;place-items:center;color:#54ff91;font:900 1.55em/1 var(--display);text-shadow:0 0 4px #d5ffe2,0 0 10px #42ff82,0 0 24px #00d95b,0 0 38px #00a843;opacity:0;transform:scale(.15) rotate(-150deg);pointer-events:none;animation:wrongMark .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
+.player-seat .avatar .correct-mark svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #42ff82) drop-shadow(0 0 12px #00d95b)}
 @keyframes wrongMark{0%{opacity:0;transform:scale(.15) rotate(-150deg)}68%{opacity:1;transform:scale(1.3) rotate(16deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
 @keyframes wrongMarkCentered{0%{opacity:0;transform:translate(-50%,-50%) scale(.15) rotate(-150deg)}68%{opacity:1;transform:translate(-50%,-50%) scale(1.3) rotate(16deg)}100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}}
 @media(max-width:520px){#board .player-seat .seat-word-text{max-width:76vw}}
@@ -542,9 +542,12 @@
 .bomb.winner-bomb .bomb-screen strong{display:block;white-space:normal;font:700 clamp(18px,2.25vw,30px)/1.15 var(--display);letter-spacing:.01em;color:#dffaff;text-shadow:0 0 5px #fff,0 0 13px #22d7ff,0 0 25px #0786ff}
 .bomb.winner-bomb #syllable{animation:winnerSyllableFade .35s ease-out both}
 @keyframes winnerSyllableFade{to{opacity:0;filter:blur(5px);transform:scale(.82)}}
-.player-seat.winner-seat{z-index:8;gap:5px}
+.player-seat.winner-seat{z-index:8}
 .player-seat.winner-seat.winner-reveal .winner-detail-fading{animation:winnerDetailFade .65s ease-out var(--winner-delay,0ms) both}
 .player-seat.winner-seat.winner-settled .winner-detail-hidden{opacity:0;visibility:hidden}
+.seat-word.winner-input-fading{animation:winnerInputFade .65s ease-out var(--winner-delay,0ms) both}
+.seat-word.winner-input-hidden{opacity:0;visibility:hidden}
+@keyframes winnerInputFade{to{opacity:0;visibility:hidden;filter:blur(4px);transform:translateX(-50%) translateY(-8px) scale(.88)}}
 @keyframes winnerDetailFade{to{opacity:0;visibility:hidden;transform:translateY(-12px) scale(.92)}}
 .player-seat.winner-restoring .winner-return-detail{animation:winnerDetailReturn .5s ease-out var(--winner-details-delay,0ms) both}
 .player-seat.winner-restoring .seat-name.winner-return-detail{animation:winnerNameFadeIn .5s ease-out var(--round-restart-delay,0ms) both}
