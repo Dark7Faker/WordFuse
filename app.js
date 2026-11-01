@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let mode = "create", code = "", playerId = "", playerAvatar = "", roomState = null, previousChatCount = 0, previousChatKey = "", isMyTurn = false, typingSequence = 0, stateRevision = -1, polling = false;
+const PROFILE_PREFERENCES_KEY = "wordfuse-profile-preferences";
 const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291", "#70b7b4", "#b6a486", "#c18f73", "#8e9bc6"];
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
 let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alphabetStorageKey = "", currentGameId = null, lifeRewardInFlight = false, lastSoundEventId = -1, activeTickTurn = null, soundsUnlocked = false;
@@ -108,7 +109,20 @@ function updateAvatarPreview() {
     $("removeAvatar").classList.add("hidden");
   }
 }
-$("playerName").addEventListener("input", updateAvatarPreview);
+function saveProfilePreferences() {
+  try {
+    localStorage.setItem(PROFILE_PREFERENCES_KEY, JSON.stringify({ name: $("playerName").value.trim(), avatar: playerAvatar }));
+  } catch { }
+}
+try {
+  const savedProfile = JSON.parse(localStorage.getItem(PROFILE_PREFERENCES_KEY) || "null");
+  if (savedProfile && typeof savedProfile === "object") {
+    $("playerName").value = typeof savedProfile.name === "string" ? savedProfile.name.slice(0, 20) : "";
+    playerAvatar = typeof savedProfile.avatar === "string" && savedProfile.avatar.startsWith("data:image/") ? savedProfile.avatar : "";
+  }
+} catch { }
+updateAvatarPreview();
+$("playerName").addEventListener("input", () => { updateAvatarPreview(); saveProfilePreferences(); });
 $("avatarPick").onclick = () => $("avatarFile").click();
 async function leaveGameFromLogo(event) {
   if ($("game").classList.contains("hidden")) return;
@@ -130,7 +144,7 @@ window.addEventListener("pagehide", () => {
   const payload = new Blob([JSON.stringify({ code, playerId })], { type: "application/json" });
   navigator.sendBeacon("/api/leave", payload);
 });
-$("removeAvatar").onclick = () => { playerAvatar = ""; $("avatarFile").value = ""; $("avatarError").textContent = ""; updateAvatarPreview(); };
+$("removeAvatar").onclick = () => { playerAvatar = ""; $("avatarFile").value = ""; $("avatarError").textContent = ""; updateAvatarPreview(); saveProfilePreferences(); };
 $("avatarFile").addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
@@ -161,6 +175,7 @@ $("avatarFile").addEventListener("change", async (event) => {
     if (result.length > 95000) throw new Error("Das Bild konnte nicht klein genug verkleinert werden.");
     playerAvatar = result;
     updateAvatarPreview();
+    saveProfilePreferences();
   } catch {
     $("avatarError").textContent = "Das Bild konnte nicht geladen werden.";
     playerAvatar = "";
@@ -181,6 +196,7 @@ $("enterButton").onclick = async () => {
     name = `User ${digits.toString().padStart(6, "0")}`;
     $("playerName").value = name;
     updateAvatarPreview();
+    saveProfilePreferences();
   }
   $("enterButton").disabled = true;
   try {
