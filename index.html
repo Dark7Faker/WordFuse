@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#11131b">
   <title>Bombenspiel</title>
   <link rel="icon" type="image/png" href="assets/wordfuse-logo-transparent.png">
-  <link rel="stylesheet" href="style.css?v=ui-144">
+  <link rel="stylesheet" href="style.css?v=ui-145">
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -31,7 +31,7 @@
   <main class="shell">
     <header class="topbar"><a class="brand" id="brandHome" href="/" aria-label="Startseite"><img class="brand-mark" src="assets/wordfuse-logo-transparent.png" alt="WordFuse Logo"></a></header>
     <section id="setup" class="setup-view">
-      <div class="hero-copy"><h1>Behalte die Nerven.<br><span>Finde das Wort.</span></h1></div>
+      <div class="hero-copy"><div class="landing-orb" aria-hidden="true"><span>W</span><i></i></div><h1>Word<span>Fuse</span></h1></div>
       <div class="setup-card"><div class="card-heading"><span class="card-icon">↗</span><div><h2>Raum</h2></div><div class="profile-controls"><button type="button" id="avatarPick" class="avatar-pick" aria-label="Profilbild hochladen" title="Profilbild hochladen"><span id="avatarPreview" class="avatar-preview">?</span><span class="avatar-pick-mark">＋</span></button><button type="button" id="removeAvatar" class="avatar-trash hidden" aria-label="Profilbild entfernen" title="Profilbild entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></div><div class="identity-row"><div class="name-column"><label for="playerName">DEIN NAME</label><input id="playerName" maxlength="20" placeholder="Wie sollen wir dich nennen?" autocomplete="nickname"></div></div><input id="avatarFile" class="hidden" type="file" accept="image/*"><p id="avatarError" class="avatar-error"></p><div class="mode-tabs"><button id="createMode" class="mode active">Neue Runde</button><button id="joinMode" class="mode">Code eingeben</button></div><div id="roomField" class="room-field hidden"><label for="roomCode">RAUMCODE</label><input id="roomCode" maxlength="4" placeholder="z. B. A4K9" autocomplete="off"></div><button id="enterButton" class="primary-button">Raum erstellen <span>→</span></button><p class="form-error" id="setupError"></p></div>
     </section>
     <section id="game" class="game-view hidden">
