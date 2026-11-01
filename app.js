@@ -580,6 +580,7 @@ function render(state) {
   $("lobbyWaiting").closest(".board-panel").classList.toggle("lobby-active", state.phase === "lobby");
   $("lobbyWaiting").classList.toggle("hidden", state.phase !== "lobby");
   $("lobbyWaiting").classList.remove("lobby-returning");
+  $("lobbyWaiting").querySelector(".lobby-waiting-text").classList.toggle("hidden", isHost);
   $("startButtonBottom").classList.toggle("hidden", state.phase !== "lobby" || state.players.length < 2 || !isHost);
   $("wordInput").disabled = !mine;
   $("wordForm").classList.toggle("inactive", !mine);
