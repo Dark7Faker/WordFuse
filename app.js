@@ -92,7 +92,7 @@ function setMode(next) {
   mode = next;
   $("createMode").classList.toggle("active", mode === "create");
   $("joinMode").classList.toggle("active", mode === "join");
-  $("roomField").classList.toggle("hidden", mode !== "join");
+  $("roomField").classList.toggle("is-open", mode === "join");
   $("enterButton").textContent = mode === "create" ? "Raum erstellen" : "Beitreten";
 }
 function updateAvatarPreview() {
