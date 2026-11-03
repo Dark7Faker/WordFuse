@@ -1,4 +1,4 @@
-# Bombenspiel
+# WordFuse
 
 Ein kleiner Browser-Prototyp mit Spielräumen, Raumcode, serverseitigem Countdown, Wortprüfung gegen die mitgelieferte Wortliste, drei Leben und Rundenchat. Der Python-Server verwendet ausschließlich die Standardbibliothek; eine Datenbank oder kostenpflichtige API ist nicht erforderlich.
 

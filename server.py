@@ -626,5 +626,5 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"Bombenspiel läuft auf http://localhost:8000 (Wörterbuch: {len(WORDS):,} Wörter)")
+    print(f"WordFuse läuft auf http://localhost:8000 (Wörterbuch: {len(WORDS):,} Wörter)")
     ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
