@@ -558,23 +558,28 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.path == "/api/word":
                     if not player or room["phase"] != "playing" or player_id != room["current"]:
                         return self.send_json({"error": "Du bist gerade nicht an der Reihe."}, 403)
+                    event_since = max(0, int(body.get("eventSince", 0)))
+
+                    def word_response(payload, status=200):
+                        payload["state"] = public_room(room, event_since)
+                        return self.send_json(payload, status)
+
                     word = str(body.get("word", "")).strip()
                     if time.time() >= room["deadline"]:
-                        public_room(room)
-                        return self.send_json({"error": "Die Zeit ist abgelaufen."}, 400)
+                        return word_response({"error": "Die Zeit ist abgelaufen."}, 400)
                     player["draft"] = ""
                     if not word or len(word) > 80 or not any(ch.isalpha() for ch in word) or room["syllable"].casefold() not in word.casefold():
                         emit_sound(room, "wrong", {"playerId": player_id})
                         notify_room(room)
-                        return self.send_json({"error": "Das Wort enthält die Buchstabenfolge nicht." if word else "Bitte gib ein Wort ein."}, 400)
+                        return word_response({"error": "Das Wort enthält die Buchstabenfolge nicht." if word else "Bitte gib ein Wort ein."}, 400)
                     if word in room["used"]:
                         emit_sound(room, "locked", {"playerId": player_id})
                         notify_room(room)
-                        return self.send_json({"error": "LOCKED – dieses Wort wurde schon verwendet.", "locked": True}, 409)
+                        return word_response({"error": "LOCKED – dieses Wort wurde schon verwendet.", "locked": True}, 409)
                     if word.casefold() not in WORDS:
                         emit_sound(room, "wrong", {"playerId": player_id})
                         notify_room(room)
-                        return self.send_json({"error": "Dieses Wort steht nicht in der Wortliste. Versuch es noch einmal!", "wrong": True}, 422)
+                        return word_response({"error": "Dieses Wort steht nicht in der Wortliste. Versuch es noch einmal!", "wrong": True}, 422)
                     room["used"].append(word)
                     now = time.time()
                     started_at = player.get("typing_started_at") or (room["deadline"] - room["seconds"])
@@ -599,7 +604,7 @@ class Handler(SimpleHTTPRequestHandler):
                     player["display_text"] = word
                     player["display_syllable"] = room["syllable"]
                     new_round(room, completed_turn=True, completed_player_id=player_id)
-                    return self.send_json({"ok": True})
+                    return word_response({"ok": True})
                 if self.path == "/api/chat":
                     message = str(body.get("message", "")).strip()
                     if len(message) > MAX_CHAT_CHARS:

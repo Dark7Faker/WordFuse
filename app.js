@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let mode = "create", code = "", playerId = "", playerAvatar = "", roomState = null, previousChatCount = 0, previousChatKey = "", isMyTurn = false, typingSequence = 0, stateRevision = -1, polling = false;
+let typingRequestInFlight = false, pendingTypingDraft = null;
 const PROFILE_PREFERENCES_KEY = "wordfuse-profile-preferences";
 const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291", "#70b7b4", "#b6a486", "#c18f73", "#8e9bc6"];
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
@@ -85,8 +86,24 @@ function willEarnLife(word) {
 async function request(path, data) {
   const response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Das hat gerade nicht geklappt.");
+  if (!response.ok) {
+    const error = new Error(result.error || "Das hat gerade nicht geklappt.");
+    error.payload = result;
+    throw error;
+  }
   return result;
+}
+function sendLatestTypingDraft() {
+  if (typingRequestInFlight || !pendingTypingDraft) return;
+  const draft = pendingTypingDraft;
+  pendingTypingDraft = null;
+  typingRequestInFlight = true;
+  request("typing", { code, playerId, text: draft.text, sequence: ++typingSequence, turnId: draft.turnId })
+    .catch(() => {})
+    .finally(() => {
+      typingRequestInFlight = false;
+      if (pendingTypingDraft) sendLatestTypingDraft();
+    });
 }
 function setMode(next) {
   mode = next;
@@ -422,15 +439,23 @@ $("wordInput").addEventListener("input", () => {
   }
   renderLocalDraft(value);
   if (isMyTurn && roomState) {
-    const sequence = ++typingSequence;
-    request("typing", { code, playerId, text: value, sequence, turnId: roomState.turnId }).catch(() => {});
+    pendingTypingDraft = { text: value, turnId: roomState.turnId };
+    sendLatestTypingDraft();
   }
 });
 $("wordForm").onsubmit = async (event) => {
   event.preventDefault(); const input = $("wordInput"), word = input.value.trim(); if (!word) return;
   input.value = "";
-  try { await request("word", { code, playerId, word, lifeEarned: willEarnLife(word) }); consumeLocalLetters(word); await poll(); }
-  catch { await poll(); }
+  pendingTypingDraft = null;
+  try {
+    const result = await request("word", { code, playerId, word, lifeEarned: willEarnLife(word), eventSince: Math.max(0, lastSoundEventId) });
+    consumeLocalLetters(word);
+    if (result.state) applyRoomState(result.state);
+    else await poll();
+  } catch (error) {
+    if (error.payload?.state) applyRoomState(error.payload.state);
+    else await poll();
+  }
 };
 $("chatImageButton").onclick = () => $("chatImageFile").click();
 $("chatImageFile").addEventListener("change", async (event) => {
@@ -498,14 +523,19 @@ async function poll() {
     const response = await fetch(`/api/state?code=${encodeURIComponent(code)}${playerQuery}${revisionQuery}${eventQuery}`, { cache: "no-store" });
     if (!response.ok) throw new Error("Die Verbindung zum Raum ist verloren gegangen.");
     const state = await response.json();
-    stateRevision = state.revision ?? stateRevision;
-    render(state);
+    applyRoomState(state);
     succeeded = true;
   } catch { }
   finally {
     polling = false;
     if (code) setTimeout(poll, succeeded ? 0 : 500);
   }
+}
+function applyRoomState(state) {
+  const revision = Number(state.revision ?? -1);
+  if (revision < stateRevision) return;
+  stateRevision = Math.max(stateRevision, revision);
+  render(state);
 }
 function render(state) {
   const nextGameId = Number(state.gameId) || 0;
