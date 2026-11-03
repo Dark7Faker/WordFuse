@@ -251,8 +251,8 @@ function syncSyllableSettings(settings, isHost) {
     $("maxLives").min = String(lifeSettings.startLives || 3);
     const speedSettings = roomState?.speedSettings || {};
     $("speedMode").value = speedSettings.mode || "static";
-    $("staticBombDuration").value = Number(speedSettings.duration ?? 7).toFixed(2);
-    $("startBombDuration").value = Number(speedSettings.startDuration ?? 7).toFixed(2);
+    $("staticBombDuration").value = `${formatSettingDecimal(Number(speedSettings.duration ?? 7))}s`;
+    $("startBombDuration").value = `${formatSettingDecimal(Number(speedSettings.startDuration ?? 7))}s`;
     $("minimumBombDuration").value = `${formatSettingDecimal(Number(speedSettings.minimumDuration ?? 1))}s`;
     $("speedDecrementPercent").value = `${formatSettingDecimal(Number(speedSettings.decrementPercent ?? 10))}%`;
     $("settingsSaveStatus").textContent = "";
@@ -285,8 +285,8 @@ function formatSettingDecimal(value) { return Number(value).toFixed(2).replace("
 function readSpeedSettingsForm() {
   return {
     mode: $("speedMode").value,
-    duration: Number($("staticBombDuration").value),
-    startDuration: Number($("startBombDuration").value),
+    duration: readSpeedNumber("staticBombDuration"),
+    startDuration: readSpeedNumber("startBombDuration"),
     minimumDuration: readSpeedNumber("minimumBombDuration"),
     decrementPercent: readSpeedNumber("speedDecrementPercent")
   };
@@ -325,7 +325,7 @@ function normalizeSpeedSettingsInputs() {
   const durationInput = $("staticBombDuration"), startInput = $("startBombDuration");
   const minimumInput = $("minimumBombDuration"), percentInput = $("speedDecrementPercent");
   const normalizeTime = (input, fallback) => {
-    const value = input === minimumInput ? readSpeedNumber("minimumBombDuration") : Number(input.value);
+    const value = readSpeedNumber(input.id);
     return Number.isFinite(value) && input.value.trim() !== "" ? Math.max(1, Math.round(value * 100) / 100) : fallback;
   };
   const duration = normalizeTime(durationInput, 1);
@@ -335,8 +335,8 @@ function normalizeSpeedSettingsInputs() {
   const percent = Number.isFinite(rawPercent) && percentInput.value.trim() !== ""
     ? Math.min(100, Math.max(.01, Math.round(rawPercent * 100) / 100))
     : .01;
-  durationInput.value = duration.toFixed(2);
-  startInput.value = start.toFixed(2);
+  durationInput.value = `${formatSettingDecimal(duration)}s`;
+  startInput.value = `${formatSettingDecimal(start)}s`;
   minimumInput.value = `${formatSettingDecimal(minimum)}s`;
   percentInput.value = `${formatSettingDecimal(percent)}%`;
   return !wasValid;
@@ -402,7 +402,7 @@ $("syllableSettingsForm").addEventListener("change", markSyllableSettingsDirty);
 for (const id of ["startLives", "maxLives", "staticBombDuration", "startBombDuration", "minimumBombDuration", "speedDecrementPercent"]) {
   $(id).addEventListener("blur", finishNumberSettingsEdit);
 }
-for (const id of ["minimumBombDuration", "speedDecrementPercent"]) {
+for (const id of ["staticBombDuration", "startBombDuration", "minimumBombDuration", "speedDecrementPercent"]) {
   $(id).addEventListener("focus", () => { $(id).value = $(id).value.replace(/\s*[s%]\s*$/i, "").trim(); });
 }
 $("syllableSettingsForm").addEventListener("submit", async (event) => {
