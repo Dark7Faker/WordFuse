@@ -235,7 +235,13 @@ function syncSyllableSettings(settings, isHost) {
   for (const control of form.querySelectorAll("input,select,button")) control.disabled = !isHost;
   if (!syllableSettingsDirty && settings) {
     $("syllableMode").value = settings.mode || "static";
-    $("syllableDifficulty").value = settings.difficulty || "easy";
+    const legacyDifficulties = { easy: "200", medium: "200", hard: "400", extreme: "400" };
+    const difficultyOptions = [...$("syllableDifficulty").options].map((option) => Number(option.value));
+    const savedDifficulty = legacyDifficulties[settings.difficulty] || settings.difficulty || "800";
+    const numericDifficulty = Number(savedDifficulty);
+    $("syllableDifficulty").value = String(difficultyOptions.includes(numericDifficulty)
+      ? numericDifficulty
+      : difficultyOptions.find((value) => value >= numericDifficulty) ?? difficultyOptions.at(-1) ?? 800);
     $("syllablesPerTurn").value = settings.additionsPerTurn || 1;
     $("syllableNoRepeat").checked = Boolean(settings.noRepeat);
     const lifeSettings = roomState?.lifeSettings || {};

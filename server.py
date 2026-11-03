@@ -17,8 +17,11 @@ ROOT = Path(__file__).resolve().parent
 WORDS = {line.strip().casefold() for line in (ROOT / "data/german_words.txt").open(encoding="utf-8") if line.strip()}
 SYLLABLES = [line.strip() for line in (ROOT / "data/syllables23.txt").open(encoding="utf-8")
              if line.strip()]
-SYLLABLE_DIFFICULTIES = {"easy": 100, "medium": 200, "hard": 300, "extreme": 400}
-DEFAULT_SYLLABLE_SETTINGS = {"mode": "static", "difficulty": "easy", "additionsPerTurn": 1, "noRepeat": False}
+SYLLABLE_DIFFICULTIES = {str(count): count for count in range(200, 2001, 200)}
+SYLLABLE_DIFFICULTIES["700"] = 700
+SYLLABLE_DIFFICULTIES.update({str(count): count for count in range(100, 2001, 100)})
+SYLLABLE_DIFFICULTIES.update({"easy": 100, "medium": 200, "hard": 300, "extreme": 400})
+DEFAULT_SYLLABLE_SETTINGS = {"mode": "static", "difficulty": "800", "additionsPerTurn": 1, "noRepeat": False}
 DEFAULT_LIFE_SETTINGS = {"noNewLives": False, "startLives": 3, "maxLives": 5}
 DEFAULT_SPEED_SETTINGS = {"mode": "static", "duration": 7.0, "startDuration": 7.0,
                           "minimumDuration": 1.0, "decrementPercent": 10.0}
@@ -153,7 +156,7 @@ def new_round(room, completed_turn=False, completed_player_id=None):
     syllable_round = room.get("round_syllables")
     if not syllable_round:
         settings = room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)
-        initial_count = SYLLABLE_DIFFICULTIES.get(settings.get("difficulty"), 100)
+        initial_count = SYLLABLE_DIFFICULTIES.get(settings.get("difficulty"), 800)
         syllable_round = {"mode": settings.get("mode", "static"), "additions_per_turn": settings.get("additionsPerTurn", 1),
                           "no_repeat": bool(settings.get("noRepeat")), "pool": SYLLABLES[:initial_count],
                           "reserve": SYLLABLES[initial_count:], "used": []}
@@ -170,7 +173,7 @@ def new_round(room, completed_turn=False, completed_player_id=None):
         del syllable_round["reserve"][:add_count]
         candidates = [item for item in syllable_round["pool"] if item not in syllable_round["used"]]
     if not candidates and syllable_round["no_repeat"]:
-        winner = max(active, key=lambda p: p.get("score", 0), default=None)
+        winner = max(room["players"], key=lambda p: p.get("score", 0), default=None)
         finish_round(room, winner)
         return
     if candidates:
@@ -190,7 +193,7 @@ def begin_game(room):
     room["game_id"] = room.get("game_id", 0) + 1
     room["used"] = []
     settings = room.get("syllable_settings", DEFAULT_SYLLABLE_SETTINGS)
-    initial_count = SYLLABLE_DIFFICULTIES.get(settings.get("difficulty"), 100)
+    initial_count = SYLLABLE_DIFFICULTIES.get(settings.get("difficulty"), 800)
     room["round_syllables"] = {"mode": settings.get("mode", "static"), "additions_per_turn": settings.get("additionsPerTurn", 1),
                                "no_repeat": bool(settings.get("noRepeat")), "pool": SYLLABLES[:initial_count],
                                "reserve": SYLLABLES[initial_count:], "used": []}
@@ -421,7 +424,7 @@ class Handler(SimpleHTTPRequestHandler):
                     life_settings = body.get("lifeSettings", room.get("life_settings", DEFAULT_LIFE_SETTINGS))
                     speed_settings = body.get("speedSettings", room.get("speed_settings", DEFAULT_SPEED_SETTINGS))
                     mode = str(settings.get("mode", "static"))
-                    difficulty = str(settings.get("difficulty", "easy"))
+                    difficulty = str(settings.get("difficulty", "800"))
                     if mode not in {"static", "dynamic"} or difficulty not in SYLLABLE_DIFFICULTIES:
                         return self.send_json({"error": "Bitte prüfe Silbenmodus und Schwierigkeit."}, 400)
                     try:
