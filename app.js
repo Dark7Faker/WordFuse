@@ -691,7 +691,7 @@ function render(state) {
     }
   }
   renderSeats(state.players, active?.id, state.syllable,
-    winner?.id || roundRestartPresentation?.winnerId || null, roundRestartPresentation);
+    winner?.id || null, roundRestartPresentation);
   for (const lostPlayerId of lostLifePlayers) {
     const lostPlayer = state.players.find((player) => player.id === lostPlayerId);
     animateLifeLost(lostPlayerId, lostPlayer?.lives === 0);
