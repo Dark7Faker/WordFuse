@@ -17,6 +17,8 @@ let syllableSettingsSavePromise = null;
 let syllableSettingsEditVersion = 0;
 const roomScoreAnimations = new Map();
 const wordSuccessAnimations = new Map();
+const handledSubmissionCheckmarks = new Set();
+const handledSubmissionAnimations = new Set();
 const lifeImpactAnimations = new Map();
 const avatarMarkAnimations = new Map();
 const eliminationFadeAnimations = new Map();
@@ -452,6 +454,7 @@ $("wordForm").onsubmit = async (event) => {
     consumeLocalLetters(word);
     if (result.state) applyRoomState(result.state);
     else await poll();
+    if (result.submissionEvent) playSubmissionEvent(result.submissionEvent);
   } catch (error) {
     if (error.payload?.state) applyRoomState(error.payload.state);
     else await poll();
@@ -533,9 +536,31 @@ async function poll() {
 }
 function applyRoomState(state) {
   const revision = Number(state.revision ?? -1);
-  if (revision < stateRevision) return;
-  stateRevision = Math.max(stateRevision, revision);
+  if (revision <= stateRevision) return;
+  stateRevision = revision;
   render(state);
+}
+function playSubmissionEvent(event, includeScoreAnimation = true) {
+  const eventId = Number(event?.id);
+  const details = event?.score;
+  if (!eventId || !details?.playerId) return;
+  const eventKey = `${code}:${eventId}`;
+  if (!handledSubmissionCheckmarks.has(eventKey)) {
+    handledSubmissionCheckmarks.add(eventKey);
+    trimHandledSubmissionEvents(handledSubmissionCheckmarks);
+    animateCorrectWord(details.playerId);
+  }
+  if (!includeScoreAnimation || handledSubmissionAnimations.has(eventKey)) return;
+  handledSubmissionAnimations.add(eventKey);
+  trimHandledSubmissionEvents(handledSubmissionAnimations);
+  wordSuccessAnimations.set(details.playerId, { wordLength: details.wordLength, startedAt: performance.now() });
+  animateProfileScore(details);
+  animateRoomScore(details);
+  animateSubmittedWord(details);
+  showScoreAnimation(details);
+}
+function trimHandledSubmissionEvents(events) {
+  while (events.size > 200) events.delete(events.values().next().value);
 }
 function render(state) {
   const nextGameId = Number(state.gameId) || 0;
@@ -572,11 +597,10 @@ function render(state) {
   const gameStartElapsed = state.phase === "playing" && gameStartReveal?.gameId === nextGameId
     ? performance.now() - gameStartReveal.startedAt
     : Infinity;
-  const newScoreEvents = [];
+  const newSubmissionEvents = [];
   const lostLifePlayers = [];
   const wrongWordPlayers = [];
   const lockedWordPlayers = [];
-  const correctWordPlayers = [];
   if (lastSoundEventId < 0) {
     lastSoundEventId = state.soundEventId || 0;
   } else {
@@ -597,14 +621,10 @@ function render(state) {
           if (lockedPlayerId) lockedWordPlayers.push(lockedPlayerId);
         }
         if ((event.sound === "won" || event.sound === "getlive") && event.score?.playerId) {
-          correctWordPlayers.push(event.score.playerId);
-        }
-        if (event.score) {
           const scoreOwner = state.players.find((player) => player.id === event.score.playerId);
           const eventAge = event.at ? Date.now() / 1000 - event.at : Infinity;
-          if (scoreOwner && scoreOwner.score === event.score.scoreAfter && eventAge >= 0 && eventAge < 3) {
-            newScoreEvents.push(event.score);
-          }
+          const showScore = scoreOwner && scoreOwner.score === event.score.scoreAfter && eventAge >= 0 && eventAge < 3;
+          newSubmissionEvents.push({ event, showScore });
         }
       }
     }
@@ -643,8 +663,11 @@ function render(state) {
       eliminationFadeAnimations.set(lostPlayerId, { startedAt: performance.now() });
     }
   }
-  for (const scoreEvent of newScoreEvents) {
-    wordSuccessAnimations.set(scoreEvent.playerId, { wordLength: scoreEvent.wordLength, startedAt: performance.now() });
+  for (const { event, showScore } of newSubmissionEvents) {
+    const eventKey = `${code}:${Number(event.id)}`;
+    if (showScore && !handledSubmissionAnimations.has(eventKey)) {
+      wordSuccessAnimations.set(event.score.playerId, { wordLength: event.score.wordLength, startedAt: performance.now() });
+    }
   }
   renderSeats(state.players, active?.id, state.syllable,
     winner?.id || roundRestartPresentation?.winnerId || null, roundRestartPresentation);
@@ -654,12 +677,8 @@ function render(state) {
   }
   for (const wrongPlayerId of wrongWordPlayers) animateWrongWord(wrongPlayerId);
   for (const lockedPlayerId of lockedWordPlayers) animateLockedWord(lockedPlayerId);
-  for (const correctPlayerId of correctWordPlayers) animateCorrectWord(correctPlayerId);
-  for (const scoreEvent of newScoreEvents) {
-    animateProfileScore(scoreEvent);
-    animateRoomScore(scoreEvent);
-    animateSubmittedWord(scoreEvent);
-    showScoreAnimation(scoreEvent);
+  for (const { event, showScore } of newSubmissionEvents) {
+    playSubmissionEvent(event, showScore);
   }
   const mineState = state.players.find((p) => p.id === playerId);
   if (mineState && !noNewLives) {

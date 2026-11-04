@@ -601,10 +601,11 @@ class Handler(SimpleHTTPRequestHandler):
                         "scoreBefore": score_before, "scoreAfter": player["score"],
                         "comboBefore": combo_used, "comboAfter": player["combo"],
                     })
+                    submission_event = dict(room["sound_events"][-1])
                     player["display_text"] = word
                     player["display_syllable"] = room["syllable"]
                     new_round(room, completed_turn=True, completed_player_id=player_id)
-                    return word_response({"ok": True})
+                    return word_response({"ok": True, "submissionEvent": submission_event})
                 if self.path == "/api/chat":
                     message = str(body.get("message", "")).strip()
                     if len(message) > MAX_CHAT_CHARS:
