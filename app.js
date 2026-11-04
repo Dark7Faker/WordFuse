@@ -1196,9 +1196,9 @@ function renderPlayerDraft(targetPlayerId, value, syllable) {
   textNode.innerHTML = highlightFirstSyllable(text, syllable);
   const wasShaking = word.classList.contains("is-shaking");
   word.classList.toggle("is-shaking", shakeLevel > 0);
-  const shakeX = .25 + shakeLevel * 2.4;
-  const shakeY = .15 + shakeLevel * 1.5;
-  const shakeAngle = .08 + shakeLevel * 1.1;
+  const shakeX = .25 + shakeLevel * 2.65;
+  const shakeY = .15 + shakeLevel * 1.65;
+  const shakeAngle = .08 + shakeLevel * 1.2;
   const shakeDuration = 1.05 - shakeLevel * .58;
   word.style.setProperty("--shake-x", `${shakeX}px`);
   word.style.setProperty("--shake-x-negative", `${-shakeX}px`);
@@ -1237,9 +1237,9 @@ function renderSeatWord(value, syllable, isCurrent = false, success = null, winn
   const shakeLevel = isCurrent ? Math.max(0, Math.min(1, (text.length - 3) / 12)) : 0;
   const sparkCount = isCurrent ? Math.min(44, text.length) : 0;
   const sparks = Array.from({ length: sparkCount }, (_, i) => `<i style="${wordSparkStyle(i)}"></i>`).join("");
-  const shakeX = .25 + shakeLevel * 2.4;
-  const shakeY = .15 + shakeLevel * 1.5;
-  const shakeAngle = .08 + shakeLevel * 1.1;
+  const shakeX = .25 + shakeLevel * 2.65;
+  const shakeY = .15 + shakeLevel * 1.65;
+  const shakeAngle = .08 + shakeLevel * 1.2;
   const shakeDuration = 1.05 - shakeLevel * .58;
   const successStyle = success ? getWordSuccessStyle(success) : "";
   const motionStyle = isCurrent || success ? `style="${isCurrent ? `--shake-x:${shakeX}px;--shake-x-negative:-${shakeX}px;--shake-y:${shakeY}px;--shake-y-negative:-${shakeY}px;--shake-angle:${shakeAngle}deg;--shake-angle-negative:-${shakeAngle}deg;--shake-duration:${shakeDuration}s` : ""}${successStyle}"` : "";
@@ -1258,8 +1258,8 @@ function animateSubmittedWord(details) {
     word.classList.add("word-success");
     word.style.cssText += getWordSuccessStyle(success);
     const shakeLevel = Math.max(0, Math.min(1, (Number(details.wordLength) - 3) / 12));
-    const shakeX = .25 + shakeLevel * 2.4, shakeY = .15 + shakeLevel * 1.5;
-    const shakeAngle = .08 + shakeLevel * 1.1;
+    const shakeX = .25 + shakeLevel * 2.65, shakeY = .15 + shakeLevel * 1.65;
+    const shakeAngle = .08 + shakeLevel * 1.2;
     word.classList.add("is-shaking");
     word.style.setProperty("--shake-x", `${shakeX}px`);
     word.style.setProperty("--shake-x-negative", `${-shakeX}px`);
