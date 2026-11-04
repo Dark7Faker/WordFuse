@@ -537,8 +537,29 @@ async function poll() {
 function applyRoomState(state) {
   const revision = Number(state.revision ?? -1);
   if (revision <= stateRevision) return;
+  if (isDraftOnlyUpdate(roomState, state)) {
+    stateRevision = revision;
+    roomState = state;
+    const current = state.players.find((player) => player.id === state.current);
+    if (current) {
+      const text = current.id === playerId && isMyTurn ? $("wordInput").value : (current.draft || current.displayText || "");
+      renderPlayerDraft(current.id, text, state.syllable);
+    }
+    return;
+  }
   stateRevision = revision;
   render(state);
+}
+function isDraftOnlyUpdate(previous, next) {
+  if (!previous || previous.phase !== "playing" || next.phase !== "playing") return false;
+  const snapshot = (state) => {
+    const { revision, secondsLeft, soundEvents, players, ...stable } = state;
+    return {
+      ...stable,
+      players: players.map(({ draft, displayText, ...player }) => player)
+    };
+  };
+  return JSON.stringify(snapshot(previous)) === JSON.stringify(snapshot(next));
 }
 function playSubmissionEvent(event, includeScoreAnimation = true) {
   const eventId = Number(event?.id);
@@ -1161,20 +1182,61 @@ function renderAlphabet(availableLetters) {
 }
 function renderLocalDraft(value) {
   if (!roomState || roomState.current !== playerId) return;
-  const seat = document.querySelector(".player-seat.current .seat-word");
-  if (seat) seat.outerHTML = renderSeatWord(value, roomState.syllable, true);
+  renderPlayerDraft(playerId, value, roomState.syllable);
+}
+function renderPlayerDraft(targetPlayerId, value, syllable) {
+  const seat = [...document.querySelectorAll(".player-seat")]
+    .find((item) => item.dataset.playerId === targetPlayerId);
+  const word = seat?.querySelector(".seat-word");
+  const textNode = word?.querySelector(".seat-word-text");
+  if (!word || !textNode) return;
+  const text = String(value ?? "").replace(/\s+/g, " ").slice(0, 44);
+  const shakeLevel = Math.max(0, Math.min(1, (text.length - 3) / 12));
+  const sparkCount = Math.min(44, text.length);
+  textNode.innerHTML = highlightFirstSyllable(text, syllable);
+  const wasShaking = word.classList.contains("is-shaking");
+  word.classList.toggle("is-shaking", shakeLevel > 0);
+  const shakeX = .25 + shakeLevel * 2.4;
+  const shakeY = .15 + shakeLevel * 1.5;
+  const shakeAngle = .08 + shakeLevel * 1.1;
+  const shakeDuration = 1.05 - shakeLevel * .58;
+  word.style.setProperty("--shake-x", `${shakeX}px`);
+  word.style.setProperty("--shake-x-negative", `${-shakeX}px`);
+  word.style.setProperty("--shake-y", `${shakeY}px`);
+  word.style.setProperty("--shake-y-negative", `${-shakeY}px`);
+  word.style.setProperty("--shake-angle", `${shakeAngle}deg`);
+  word.style.setProperty("--shake-angle-negative", `${-shakeAngle}deg`);
+  if (shakeLevel > 0 && !wasShaking) word.style.setProperty("--shake-duration", `${shakeDuration}s`);
+  else if (!shakeLevel) word.style.removeProperty("--shake-duration");
+  let sparks = word.querySelector(".word-sparks");
+  if (sparkCount && !sparks) {
+    sparks = document.createElement("span");
+    sparks.className = "word-sparks";
+    sparks.setAttribute("aria-hidden", "true");
+    word.prepend(sparks);
+  }
+  if (!sparkCount) sparks?.remove();
+  else {
+    while (sparks.children.length > sparkCount) sparks.lastElementChild.remove();
+    for (let i = sparks.children.length; i < sparkCount; i++) {
+      const spark = document.createElement("i");
+      spark.setAttribute("style", wordSparkStyle(i));
+      sparks.append(spark);
+    }
+  }
+}
+function wordSparkStyle(index) {
+  const left = 3 + ((index * 37 + 19) % 94);
+  const top = 10 + ((index * 29 + 7) % 72);
+  const delay = -(index % 7) * .19;
+  const drift = ((index * 13) % 17) - 8;
+  return `left:${left}%;top:${top}%;--spark-drift:${drift}px;animation-delay:${delay}s`;
 }
 function renderSeatWord(value, syllable, isCurrent = false, success = null, winnerClass = "") {
   const text = String(value ?? "").replace(/\s+/g, " ").slice(0, 44);
   const shakeLevel = isCurrent ? Math.max(0, Math.min(1, (text.length - 3) / 12)) : 0;
   const sparkCount = isCurrent ? Math.min(44, text.length) : 0;
-  const sparks = Array.from({ length: sparkCount }, (_, i) => {
-    const left = 3 + ((i * 37 + 19) % 94);
-    const top = 10 + ((i * 29 + 7) % 72);
-    const delay = -(i % 7) * .19;
-    const drift = ((i * 13) % 17) - 8;
-    return `<i style="left:${left}%;top:${top}%;--spark-drift:${drift}px;animation-delay:${delay}s"></i>`;
-  }).join("");
+  const sparks = Array.from({ length: sparkCount }, (_, i) => `<i style="${wordSparkStyle(i)}"></i>`).join("");
   const shakeX = .25 + shakeLevel * 2.4;
   const shakeY = .15 + shakeLevel * 1.5;
   const shakeAngle = .08 + shakeLevel * 1.1;
