@@ -2,6 +2,12 @@ const $ = (id) => document.getElementById(id);
 let mode = "create", code = "", playerId = "", playerAvatar = "", roomState = null, previousChatCount = 0, previousChatKey = "", isMyTurn = false, typingSequence = 0, stateRevision = -1, polling = false;
 let typingRequestInFlight = false, pendingTypingDraft = null;
 const PROFILE_PREFERENCES_KEY = "wordfuse-profile-preferences";
+const SOUND_VOLUME_KEY = "wordfuse-sound-volume";
+let soundVolume = 100;
+try {
+  const savedVolume = Number(localStorage.getItem(SOUND_VOLUME_KEY));
+  if (Number.isFinite(savedVolume) && savedVolume >= 0 && savedVolume <= 100) soundVolume = savedVolume;
+} catch {}
 const COLORS = ["#e89a72", "#87a9c8", "#c294c5", "#8fbd9c", "#ddbd71", "#da8291", "#70b7b4", "#b6a486", "#c18f73", "#8e9bc6"];
 const ALPHABET = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].filter((letter) => !"YQJX".includes(letter));
 let alphabetRenderKey = "", localLetters = [...ALPHABET], letterCycle = 0, alphabetStorageKey = "", currentGameId = null, lifeRewardInFlight = false, lastSoundEventId = -1, activeTickTurn = null, soundsUnlocked = false;
@@ -34,6 +40,17 @@ const effectSounds = {
 const tickingSound = new Audio("/sounds/Ticking.mp3");
 tickingSound.loop = true;
 for (const sound of [...Object.values(effectSounds), tickingSound]) sound.preload = "auto";
+function setSoundVolume(value, persist = true) {
+  soundVolume = Math.max(0, Math.min(100, Number(value) || 0));
+  for (const sound of [...Object.values(effectSounds), tickingSound]) sound.volume = soundVolume / 100;
+  const slider = $("soundVolume");
+  if (slider) slider.value = String(soundVolume);
+  if (persist) {
+    try { localStorage.setItem(SOUND_VOLUME_KEY, String(soundVolume)); } catch {}
+  }
+}
+setSoundVolume(soundVolume, false);
+$("soundVolume")?.addEventListener("input", (event) => setSoundVolume(event.currentTarget.value));
 document.addEventListener("pointerdown", unlockSounds, { once: true });
 document.addEventListener("keydown", unlockSounds, { once: true });
 

@@ -674,9 +674,16 @@ body{background-color:#030817;background-image:radial-gradient(ellipse 72% 58% a
 .settings-content{flex:1;min-height:0;overflow-y:auto;padding:22px}
 .syllable-settings-form{max-width:520px;margin:0 auto}
 .settings-group h3{margin:0;color:#9beeff;font:600 20px var(--display);text-shadow:0 0 10px rgba(32,213,255,.3)}
+.volume-settings-group{margin:0 auto 22px;padding-bottom:20px;border-bottom:1px solid rgba(152,221,255,.17)}
+.settings-volume-row{margin-top:16px}
+.settings-volume-row input{-webkit-appearance:none;appearance:none;display:block;width:100%;height:6px;margin:9px 0;border:0;border-radius:999px;outline:none;background:linear-gradient(90deg,rgba(37,218,255,.9),rgba(83,116,255,.9),rgba(208,57,255,.78));box-shadow:0 0 5px rgba(37,218,255,.75),0 0 13px rgba(45,180,255,.48);cursor:pointer}
+.settings-volume-row input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:18px;height:18px;border:2px solid #e8fcff;border-radius:50%;background:#32ddff;box-shadow:0 0 5px #fff,0 0 11px #34ddff,0 0 21px rgba(36,193,255,.9)}
+.settings-volume-row input::-moz-range-track{height:6px;border:0;border-radius:999px;background:linear-gradient(90deg,rgba(37,218,255,.9),rgba(83,116,255,.9),rgba(208,57,255,.78));box-shadow:0 0 5px rgba(37,218,255,.75),0 0 13px rgba(45,180,255,.48)}
+.settings-volume-row input::-moz-range-thumb{width:14px;height:14px;border:2px solid #e8fcff;border-radius:50%;background:#32ddff;box-shadow:0 0 5px #fff,0 0 11px #34ddff,0 0 21px rgba(36,193,255,.9)}
+.settings-volume-row input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 7px #fff,0 0 15px #34ddff,0 0 26px rgba(36,193,255,1)}
+.settings-volume-row input:focus-visible::-moz-range-thumb{box-shadow:0 0 7px #fff,0 0 15px #34ddff,0 0 26px rgba(36,193,255,1)}
 .life-settings-group{margin-top:25px;padding-top:22px;border-top:1px solid rgba(152,221,255,.17)}
 .speed-settings-group{margin-top:25px;padding-top:22px;border-top:1px solid rgba(152,221,255,.17)}
-.settings-description{margin:7px 0 11px;color:#b4bdca;font-size:13px;line-height:1.5}
 .settings-inline-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .settings-inline-field{min-width:0}
 .settings-inline-field>label{display:block;margin:18px 0 8px;color:#dce6ef;font-size:12px;font-weight:600}
