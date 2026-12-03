@@ -667,6 +667,7 @@ body{background-color:#030817;background-image:radial-gradient(ellipse 72% 58% a
 .room-settings-button:hover{color:#b4b7c1;border-color:rgba(185,190,205,.48);background:rgba(148,154,170,.16);box-shadow:0 0 10px rgba(160,170,190,.12)}
 .settings-backdrop{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;padding:3vh 16px;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
 .settings-window{width:min(645px,calc(100vw - 32px));height:min(94vh,900px);height:min(94dvh,900px);display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(98,220,255,.55);border-radius:18px;background:linear-gradient(145deg,rgba(224,247,255,.19),rgba(49,73,106,.3) 24%,rgba(9,18,37,.72) 70%,rgba(21,15,46,.67));box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 0 36px rgba(80,210,255,.09),0 0 12px rgba(42,211,255,.3),0 0 36px rgba(32,161,255,.17),0 25px 80px rgba(0,0,0,.56);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);animation:settingsAppear .2s ease-out both}
+.settings-backdrop.is-closing .settings-window{animation:settingsDisappear .2s ease-in both}
 .settings-header{display:flex;align-items:center;justify-content:space-between;min-height:68px;padding:0 20px;border-bottom:1px solid rgba(152,221,255,.17);background:linear-gradient(100deg,rgba(255,255,255,.07),transparent 70%)}
 .settings-header h2{margin:0;color:#edfaff;font:600 19px var(--display);letter-spacing:.015em;text-shadow:0 0 10px rgba(71,215,255,.25)}
 .settings-close{width:32px;height:32px;border:1px solid rgba(198,215,231,.22);border-radius:8px;background:rgba(255,255,255,.06);color:#bdc6d1;font:300 24px/1 var(--sans);cursor:pointer}
@@ -702,7 +703,8 @@ body{background-color:#030817;background-image:radial-gradient(ellipse 72% 58% a
 .settings-save:disabled{opacity:.5;cursor:not-allowed}
 .settings-save-status{display:none}
 @keyframes settingsAppear{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
-@media(prefers-reduced-motion:reduce){.settings-window{animation:none}}
+@keyframes settingsDisappear{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(8px) scale(.985)}}
+@media(prefers-reduced-motion:reduce){.settings-window,.settings-backdrop.is-closing .settings-window{animation:none}}
 
 /* Zentrierter, glossy Startbildschirm */
 body:not(.in-game)::after{content:"";position:fixed;inset:12px;z-index:0;border:1px solid rgba(20,212,255,.48);border-radius:28px;box-shadow:inset 0 0 18px rgba(10,189,255,.08),0 0 12px rgba(11,197,255,.12);pointer-events:none}

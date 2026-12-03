@@ -250,12 +250,23 @@ $("enterButton").onclick = async () => {
 };
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
 const settingsBackdrop = $("settingsBackdrop");
+let settingsCloseTimer = null;
 function closeSettings() {
-  settingsBackdrop.classList.add("hidden");
+  if (settingsBackdrop.classList.contains("hidden") || settingsBackdrop.classList.contains("is-closing")) return;
+  settingsBackdrop.classList.add("is-closing");
   settingsBackdrop.setAttribute("aria-hidden", "true");
-  $("openSettings").focus();
+  clearTimeout(settingsCloseTimer);
+  settingsCloseTimer = setTimeout(() => {
+    settingsBackdrop.classList.add("hidden");
+    settingsBackdrop.classList.remove("is-closing");
+    settingsCloseTimer = null;
+    $("openSettings").focus();
+  }, 200);
 }
 $("openSettings").onclick = () => {
+  clearTimeout(settingsCloseTimer);
+  settingsCloseTimer = null;
+  settingsBackdrop.classList.remove("is-closing");
   settingsBackdrop.classList.remove("hidden");
   settingsBackdrop.setAttribute("aria-hidden", "false");
   $("closeSettings").focus();
