@@ -44,7 +44,10 @@ function setSoundVolume(value, persist = true) {
   soundVolume = Math.max(0, Math.min(100, Number(value) || 0));
   for (const sound of [...Object.values(effectSounds), tickingSound]) sound.volume = soundVolume / 100;
   const slider = $("soundVolume");
-  if (slider) slider.value = String(soundVolume);
+  if (slider) {
+    slider.value = String(soundVolume);
+    slider.style.setProperty("--volume-progress", `${soundVolume}%`);
+  }
   if (persist) {
     try { localStorage.setItem(SOUND_VOLUME_KEY, String(soundVolume)); } catch {}
   }
