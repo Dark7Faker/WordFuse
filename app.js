@@ -254,6 +254,115 @@ $("enterButton").onclick = async () => {
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
 const settingsBackdrop = $("settingsBackdrop");
 let settingsCloseTimer = null;
+const neonSettingSelects = new Map();
+function refreshNeonSelect(select, ui) {
+  const selected = [...select.options].find((option) => option.value === select.value);
+  if (!selected) return;
+  ui.trigger.textContent = selected.textContent;
+  ui.trigger.disabled = select.disabled;
+  for (const optionButton of ui.options) {
+    const isSelected = optionButton.dataset.value === select.value;
+    optionButton.classList.toggle("is-selected", isSelected);
+    optionButton.setAttribute("aria-selected", String(isSelected));
+    optionButton.disabled = select.disabled;
+  }
+}
+function refreshNeonSelects() {
+  for (const [select, ui] of neonSettingSelects) refreshNeonSelect(select, ui);
+}
+function closeNeonSelects(except = null) {
+  for (const ui of neonSettingSelects.values()) {
+    if (ui.wrapper === except) continue;
+    ui.wrapper.classList.remove("is-open");
+    ui.menu.classList.add("hidden");
+    ui.trigger.setAttribute("aria-expanded", "false");
+  }
+}
+function setupNeonSelects() {
+  for (const select of $("syllableSettingsForm").querySelectorAll("select")) {
+    const label = document.querySelector(`label[for="${select.id}"]`);
+    if (!label) continue;
+    const wrapper = document.createElement("div");
+    wrapper.className = "neon-select";
+    select.parentNode.insertBefore(wrapper, select);
+    wrapper.appendChild(select);
+    select.classList.add("neon-select-source");
+    select.tabIndex = -1;
+
+    if (!label.id) label.id = `${select.id}-label`;
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.id = `${select.id}-custom-trigger`;
+    trigger.className = "neon-select-trigger";
+    trigger.setAttribute("aria-labelledby", label.id);
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    const menu = document.createElement("div");
+    menu.className = "neon-select-menu hidden";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-labelledby", label.id);
+    const optionButtons = [...select.options].map((option) => {
+      const optionButton = document.createElement("button");
+      optionButton.type = "button";
+      optionButton.className = "neon-select-option";
+      optionButton.dataset.value = option.value;
+      optionButton.textContent = option.textContent;
+      optionButton.setAttribute("role", "option");
+      optionButton.addEventListener("click", () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        refreshNeonSelect(select, ui);
+        closeNeonSelects();
+        trigger.focus();
+      });
+      menu.appendChild(optionButton);
+      return optionButton;
+    });
+    wrapper.append(trigger, menu);
+    label.htmlFor = trigger.id;
+    const ui = { wrapper, trigger, menu, options: optionButtons };
+    neonSettingSelects.set(select, ui);
+
+    trigger.addEventListener("click", () => {
+      if (select.disabled) return;
+      const shouldOpen = menu.classList.contains("hidden");
+      closeNeonSelects(wrapper);
+      menu.classList.toggle("hidden", !shouldOpen);
+      wrapper.classList.toggle("is-open", shouldOpen);
+      trigger.setAttribute("aria-expanded", String(shouldOpen));
+      if (shouldOpen) optionButtons.find((button) => button.dataset.value === select.value)?.focus();
+    });
+    trigger.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      if (menu.classList.contains("hidden")) trigger.click();
+      const selectedIndex = optionButtons.findIndex((button) => button.dataset.value === select.value);
+      optionButtons[Math.max(0, selectedIndex)]?.focus();
+    });
+    menu.addEventListener("keydown", (event) => {
+      const currentIndex = optionButtons.indexOf(document.activeElement);
+      let nextIndex = null;
+      if (event.key === "ArrowDown") nextIndex = Math.min(optionButtons.length - 1, currentIndex + 1);
+      else if (event.key === "ArrowUp") nextIndex = Math.max(0, currentIndex - 1);
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = optionButtons.length - 1;
+      else if (event.key === "Escape") {
+        event.preventDefault();
+        closeNeonSelects();
+        trigger.focus();
+      }
+      if (nextIndex !== null) {
+        event.preventDefault();
+        optionButtons[nextIndex]?.focus();
+      }
+    });
+    refreshNeonSelect(select, ui);
+  }
+}
+setupNeonSelects();
+document.addEventListener("click", (event) => {
+  if (![...neonSettingSelects.values()].some((ui) => ui.wrapper.contains(event.target))) closeNeonSelects();
+});
 function closeSettings() {
   if (settingsBackdrop.classList.contains("hidden") || settingsBackdrop.classList.contains("is-closing")) return;
   settingsBackdrop.classList.add("is-closing");
@@ -307,6 +416,7 @@ function syncSyllableSettings(settings, isHost) {
     $("speedDecrementPercent").value = `${formatSettingDecimal(Number(speedSettings.decrementPercent ?? 10))}%`;
     $("settingsSaveStatus").textContent = "";
   }
+  refreshNeonSelects();
   $("syllableGrowthRow").classList.toggle("hidden", $("syllableMode").value !== "dynamic");
   $("staticDurationRow").classList.toggle("hidden", $("speedMode").value !== "static");
   $("dynamicStartDurationRow").classList.toggle("hidden", $("speedMode").value !== "dynamic");
