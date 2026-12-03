@@ -25,3 +25,7 @@ The host can configure settings for the next round:
 ## Run locally
 
 Requires Python 3.10 or later. From the project folder, run `python3 server.py` and open [http://localhost:8000](http://localhost:8000). No external Python packages are required.
+
+## License
+
+WordFuse is licensed under the Apache License 2.0. See [LICENSE](LICENSE). Third-party assets and data may be subject to separate terms and are not relicensed by this notice.
