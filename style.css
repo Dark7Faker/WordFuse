@@ -539,7 +539,7 @@
 .player-seat .avatar .skull-mark,
 .player-seat .avatar .correct-mark{inset:0;display:grid;place-items:center;line-height:0;transform-origin:50% 50%}
 .player-seat .avatar .wrong-mark{inset:0;line-height:0;transform-origin:50% 50%;animation-name:wrongMark}
-.player-seat .avatar .wrong-mark svg{display:block;width:.53em;height:.53em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;filter:drop-shadow(0 0 5px #ff244f) drop-shadow(0 0 12px #ff1748)}
+.player-seat .avatar .wrong-mark svg{display:block;width:.64em;height:.64em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;filter:drop-shadow(0 0 5px #ff244f) drop-shadow(0 0 12px #ff1748)}
 .player-seat .avatar .locked-mark svg,
 .player-seat .avatar .skull-mark svg,
 .player-seat .avatar .correct-mark svg{display:block;flex:none}
