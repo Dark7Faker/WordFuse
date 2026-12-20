@@ -490,6 +490,9 @@
 /* Funken legen sich ueber die aktuelle Eingabe; die Bewegung nimmt mit der Laenge zu. */
 #board .player-seat .seat-word{overflow:visible;text-overflow:clip;isolation:isolate}
 #board .player-seat .seat-word-text{position:relative;z-index:1;display:block;max-width:min(70vw,740px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#board .player-seat .seat-word,
+#board .player-seat .seat-word-text{line-height:1.35}
+#board .player-seat .seat-word-text{padding:.12em .35em .24em!important}
 #board .player-seat .seat-word .seat-word-text{color:#fff!important;text-shadow:0 0 2px #fff,0 0 6px #22d7ff,0 0 12px #0786ff!important}
 #board .player-seat .seat-word .word-sparks{position:absolute;z-index:2;inset:-8px 0 -6px;pointer-events:none;overflow:visible}
 #board .player-seat .seat-word .word-sparks i{position:absolute;display:block;width:2px;height:2px;border-radius:50%;background:#fff8c0;box-shadow:0 0 3px 1px #ffc24d,0 0 8px 2px #ff6a24;opacity:0;animation:wordSpark 1.15s ease-out infinite}
