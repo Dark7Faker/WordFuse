@@ -535,6 +535,14 @@
 @keyframes correctAvatarPulse{0%,100%{transform:scale(1)}42%{transform:scale(1.16)}68%{transform:scale(1.08)}}
 .player-seat .avatar .correct-mark{position:absolute;z-index:5;inset:-8%;display:grid;place-items:center;color:#54ff91;font:900 1.55em/1 var(--display);text-shadow:0 0 4px #d5ffe2,0 0 10px #42ff82,0 0 24px #00d95b,0 0 38px #00a843;opacity:0;transform:scale(.15) rotate(-150deg);pointer-events:none;animation:wrongMark .5s cubic-bezier(.16,.9,.2,1.2) var(--wrong-mark-delay,0s) both}
 .player-seat .avatar .correct-mark svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #42ff82) drop-shadow(0 0 12px #00d95b)}
+.player-seat .avatar .locked-mark,
+.player-seat .avatar .skull-mark,
+.player-seat .avatar .correct-mark{inset:0;display:grid;place-items:center;line-height:0;transform-origin:50% 50%}
+.player-seat .avatar .wrong-mark{inset:0;line-height:0;transform-origin:50% 50%;animation-name:wrongMark}
+.player-seat .avatar .wrong-mark svg{display:block;width:.53em;height:.53em;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;filter:drop-shadow(0 0 5px #ff244f) drop-shadow(0 0 12px #ff1748)}
+.player-seat .avatar .locked-mark svg,
+.player-seat .avatar .skull-mark svg,
+.player-seat .avatar .correct-mark svg{display:block;flex:none}
 @keyframes wrongMark{0%{opacity:0;transform:scale(.15) rotate(-150deg)}68%{opacity:1;transform:scale(1.3) rotate(16deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
 @keyframes wrongMarkCentered{0%{opacity:0;transform:translate(-50%,-50%) scale(.15) rotate(-150deg)}68%{opacity:1;transform:translate(-50%,-50%) scale(1.3) rotate(16deg)}100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}}
 @media(max-width:520px){#board .player-seat .seat-word-text{max-width:76vw}}

@@ -1021,7 +1021,7 @@ function renderSeats(players, currentId, currentSyllable, winnerId = null, resta
         ? `<span class="locked-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg></span>`
         : markType === "skull"
           ? `<span class="skull-mark${skullFadeClass}${markStatic ? " skull-static" : ""}" style="--wrong-mark-delay:-${markElapsed / 1000}s" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg></span>`
-            : `<span class="wrong-mark" ${markStyle} aria-hidden="true">×</span>`
+            : `<span class="wrong-mark" ${markStyle} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></span>`
       : "";
     const isWinner = p.id === winnerId;
     const winnerClass = isWinner ? ` winner-seat${winnerTransitioning ? " winner-reveal" : " winner-settled"}${winnerRestoring ? " winner-restoring" : ""}` : "";
@@ -1302,7 +1302,7 @@ function animateAvatarMark(playerId, type, persistent = false) {
       mark.innerHTML = `<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/><path d="M12 16v2"/></svg>`;
     } else if (type === "skull") {
       mark.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-5 14.25V21h10v-3.75A8 8 0 0 0 12 3Z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M10 16h4M9 20v1m3-1v1m3-1v1"/></svg>`;
-    } else mark.textContent = "×";
+    } else mark.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg>`;
     avatar.append(mark);
   }
   setTimeout(() => {
