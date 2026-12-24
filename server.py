@@ -346,7 +346,7 @@ class Handler(SimpleHTTPRequestHandler):
                         continue
                     host_id = get_host_id(room)
                     host = next((p for p in room["players"] if p["id"] == host_id), None)
-                    rooms.append({"code": room["code"], "hostName": host["name"] if host else "",
+                    rooms.append({"code": room["code"], "name": room.get("room_name", room["code"]), "hostName": host["name"] if host else "",
                                   "members": len(room["players"]) + len(room.get("spectators", [])),
                                   "capacity": 10, "phase": room["phase"]})
                 return self.send_json({"rooms": rooms})
@@ -418,12 +418,24 @@ class Handler(SimpleHTTPRequestHandler):
                     name = str(body.get("name", "")).strip()[:20]
                     if not name:
                         return self.send_json({"error": "Bitte gib einen Namen ein."}, 400)
+                    is_public = body.get("isPublic") is True
+                    room_name = " ".join(str(body.get("roomName", "")).split()) if is_public else ""
+                    if is_public:
+                        if not room_name or len(room_name) > 32:
+                            return self.send_json({"error": "Bitte gib einen Raumnamen mit höchstens 32 Zeichen ein."}, 400)
+                        for existing in list(ROOMS.values()):
+                            if existing.get("is_public"):
+                                prune_disconnected_members(existing)
+                        if any(r.get("is_public") and r.get("room_name", "").casefold() == room_name.casefold() for r in ROOMS.values()):
+                            return self.send_json({"error": "Dieser Raumname ist bereits vergeben."}, 400)
                     code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     while code in ROOMS:
                         code = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for _ in range(4))
                     avatar_data, avatar_type = parse_avatar(body.get("avatar"))
                     player = {"id": secrets.token_hex(8), "name": name, "lives": 3, "avatar_data": avatar_data, "avatar_type": avatar_type, "draft": "", "display_text": "", "display_syllable": "", "life_rewards": 0, "score": 0, "combo": 1, "typing_started_at": None, "last_seen": time.time()}
                     ROOMS[code] = {"code": code, "is_public": body.get("isPublic") is True, "players": [player], "host_id": player["id"], "spectators": [], "phase": "lobby", "seconds": min(60, max(7, int(body.get("seconds", 7)))), "chat": [], "used": [], "turn": 0, "revision": 0, "turn_id": 0, "game_id": 0, "sound_event_id": 0, "sound_events": [], "chat_images": {}, "syllable_settings": dict(DEFAULT_SYLLABLE_SETTINGS), "life_settings": dict(DEFAULT_LIFE_SETTINGS), "speed_settings": dict(DEFAULT_SPEED_SETTINGS), "round_syllables": None, "round_life_settings": None, "round_speed_settings": None, "speed_cycle_pending": []}
+                    if is_public:
+                        ROOMS[code]["room_name"] = room_name
                     return self.send_json({"code": code, "playerId": player["id"]})
                 code = str(body.get("code", "")).upper()
                 room = ROOMS.get(code)

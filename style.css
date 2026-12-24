@@ -822,6 +822,9 @@ body:not(.in-game) .room-field.is-open{max-height:100px;margin-top:10px;opacity:
 .in-game .players-card{border-color:rgba(95,232,255,.66)}
 .in-game .chat-card{border-color:rgba(236,110,255,.62);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 34px rgba(232,90,255,.1),0 0 10px rgba(230,76,255,.29),0 0 28px rgba(230,76,255,.14),0 20px 52px rgba(0,0,0,.48)}
 /* Öffentliche Räume im Startmenü */
+body:not(.in-game) .public-room-name{margin-top:16px}
+body:not(.in-game) .public-room-name label{display:block;margin:0 0 8px}
+body:not(.in-game) .public-room-name input{width:100%}
 body:not(.in-game) .mode-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
 body:not(.in-game) .mode-tabs .mode{min-width:0;padding-inline:5px}
 .public-rooms{margin-top:16px;padding:13px;border:1px solid rgba(36,218,255,.35);border-radius:13px;background:rgba(5,19,34,.55);box-shadow:inset 0 0 16px rgba(17,188,255,.07)}

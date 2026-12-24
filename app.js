@@ -135,6 +135,7 @@ function setMode(next) {
   $("publicMode").classList.toggle("active", mode === "public");
   $("roomField").classList.toggle("is-open", mode === "join");
   $("publicRooms").classList.toggle("hidden", mode !== "public");
+  $("publicRoomNameField").classList.toggle("hidden", mode !== "public");
   $("enterButton").textContent = mode === "public" ? "Öffentlichen Raum erstellen" : mode === "create" ? "Raum erstellen" : "Beitreten";
   $("setupError").textContent = "";
   if (mode === "public") refreshPublicRooms();
@@ -163,9 +164,9 @@ async function refreshPublicRooms() {
       row.className = "public-room-row";
       const details = document.createElement("div");
       const title = document.createElement("strong");
-      title.textContent = `Raum ${room.code}`;
+      title.textContent = room.name || `Raum ${room.code}`;
       const status = document.createElement("small");
-      status.textContent = `${room.hostName} · ${room.members}/${room.capacity} · ${room.phase === "playing" ? "Läuft" : "Lobby"}`;
+      status.textContent = `${room.code} · ${room.hostName} · ${room.members}/${room.capacity} · ${room.phase === "playing" ? "Läuft" : "Lobby"}`;
       details.append(title, status);
       const join = document.createElement("button");
       join.type = "button";
@@ -293,7 +294,7 @@ async function enterRoom(action, targetCode = "", isPublic = false) {
   enteringRoom = true;
   $("enterButton").disabled = true;
   try {
-    const result = action === "create" ? await request("create", { name, avatar: playerAvatar, isPublic }) : await request("join", { name, code: targetCode, avatar: playerAvatar });
+    const result = action === "create" ? await request("create", { name, avatar: playerAvatar, isPublic, roomName: isPublic ? $("publicRoomName").value.trim() : "" }) : await request("join", { name, code: targetCode, avatar: playerAvatar });
     code = result.code; playerId = result.playerId;
     loadAlphabetProgress();
     sessionStorage.setItem("bomb-player", JSON.stringify({ code, playerId, name }));
