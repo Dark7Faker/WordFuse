@@ -132,9 +132,57 @@ function setMode(next) {
   mode = next;
   $("createMode").classList.toggle("active", mode === "create");
   $("joinMode").classList.toggle("active", mode === "join");
+  $("publicMode").classList.toggle("active", mode === "public");
   $("roomField").classList.toggle("is-open", mode === "join");
-  $("enterButton").textContent = mode === "create" ? "Raum erstellen" : "Beitreten";
+  $("publicRooms").classList.toggle("hidden", mode !== "public");
+  $("enterButton").textContent = mode === "public" ? "Öffentlichen Raum erstellen" : mode === "create" ? "Raum erstellen" : "Beitreten";
+  $("setupError").textContent = "";
+  if (mode === "public") refreshPublicRooms();
 }
+let publicRoomsLoading = false, publicRoomsSignature = "";
+async function refreshPublicRooms() {
+  if (mode !== "public" || publicRoomsLoading) return;
+  publicRoomsLoading = true;
+  const list = $("publicRoomList");
+  if (!publicRoomsSignature) list.textContent = "Räume werden geladen …";
+  try {
+    const response = await fetch("/api/public-rooms", { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const { rooms } = await response.json();
+    if (mode !== "public") return;
+    const signature = JSON.stringify(rooms);
+    if (signature === publicRoomsSignature) return;
+    publicRoomsSignature = signature;
+    list.replaceChildren();
+    if (!rooms.length) {
+      list.textContent = "Aktuell gibt es keine öffentlichen Räume.";
+      return;
+    }
+    for (const room of rooms) {
+      const row = document.createElement("div");
+      row.className = "public-room-row";
+      const details = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = `Raum ${room.code}`;
+      const status = document.createElement("small");
+      status.textContent = `${room.hostName} · ${room.members}/${room.capacity} · ${room.phase === "playing" ? "Läuft" : "Lobby"}`;
+      details.append(title, status);
+      const join = document.createElement("button");
+      join.type = "button";
+      join.textContent = room.members >= room.capacity ? "Voll" : room.phase === "playing" ? "Zuschauen" : "Beitreten";
+      join.disabled = room.members >= room.capacity;
+      join.addEventListener("click", () => enterRoom("join", room.code));
+      row.append(details, join);
+      list.append(row);
+    }
+  } catch {
+    if (mode === "public") {
+      publicRoomsSignature = "";
+      list.textContent = "Raumliste konnte nicht geladen werden.";
+    }
+  } finally { publicRoomsLoading = false; }
+}
+setInterval(() => { if (!document.hidden) refreshPublicRooms(); }, 5000);
 function updateAvatarPreview() {
   const preview = $("avatarPreview");
   preview.replaceChildren();
@@ -227,8 +275,12 @@ $("avatarFile").addEventListener("change", async (event) => {
 });
 $("createMode").onclick = () => setMode("create");
 $("joinMode").onclick = () => setMode("join");
+$("publicMode").onclick = () => setMode("public");
+$("refreshPublicRooms").onclick = refreshPublicRooms;
 $("roomCode").oninput = (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
-$("enterButton").onclick = async () => {
+let enteringRoom = false;
+async function enterRoom(action, targetCode = "", isPublic = false) {
+  if (enteringRoom) return;
   $("setupError").textContent = "";
   let name = $("playerName").value.trim();
   if (!name) {
@@ -238,9 +290,10 @@ $("enterButton").onclick = async () => {
     updateAvatarPreview();
     saveProfilePreferences();
   }
+  enteringRoom = true;
   $("enterButton").disabled = true;
   try {
-    const result = mode === "create" ? await request("create", { name, avatar: playerAvatar }) : await request("join", { name, code: $("roomCode").value, avatar: playerAvatar });
+    const result = action === "create" ? await request("create", { name, avatar: playerAvatar, isPublic }) : await request("join", { name, code: targetCode, avatar: playerAvatar });
     code = result.code; playerId = result.playerId;
     loadAlphabetProgress();
     sessionStorage.setItem("bomb-player", JSON.stringify({ code, playerId, name }));
@@ -248,10 +301,12 @@ $("enterButton").onclick = async () => {
     document.body.classList.add("in-game");
     poll();
   } catch (error) {
-    if (!error.message.toLocaleLowerCase("de").startsWith("raum nicht gefunden")) $("setupError").textContent = error.message;
+    $("setupError").textContent = error.message;
+    if (mode === "public") refreshPublicRooms();
   }
-  finally { $("enterButton").disabled = false; }
-};
+  finally { enteringRoom = false; $("enterButton").disabled = false; }
+}
+$("enterButton").onclick = () => mode === "join" ? enterRoom("join", $("roomCode").value) : enterRoom("create", "", mode === "public");
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
 const settingsBackdrop = $("settingsBackdrop");
 let settingsCloseTimer = null;

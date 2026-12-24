@@ -821,3 +821,20 @@ body:not(.in-game) .room-field.is-open{max-height:100px;margin-top:10px;opacity:
 .in-game .board-panel,.in-game .side-card{background:linear-gradient(145deg,rgba(215,245,255,.2),rgba(20,32,54,.82) 30%,rgba(5,10,24,.9));backdrop-filter:blur(12px) saturate(155%);-webkit-backdrop-filter:blur(12px) saturate(155%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 34px rgba(58,218,255,.12),0 0 10px rgba(45,218,255,.3),0 0 28px rgba(45,218,255,.14),0 20px 52px rgba(0,0,0,.48)}
 .in-game .players-card{border-color:rgba(95,232,255,.66)}
 .in-game .chat-card{border-color:rgba(236,110,255,.62);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 34px rgba(232,90,255,.1),0 0 10px rgba(230,76,255,.29),0 0 28px rgba(230,76,255,.14),0 20px 52px rgba(0,0,0,.48)}
+/* Öffentliche Räume im Startmenü */
+body:not(.in-game) .mode-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+body:not(.in-game) .mode-tabs .mode{min-width:0;padding-inline:5px}
+.public-rooms{margin-top:16px;padding:13px;border:1px solid rgba(36,218,255,.35);border-radius:13px;background:rgba(5,19,34,.55);box-shadow:inset 0 0 16px rgba(17,188,255,.07)}
+.public-rooms-heading,.public-room-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.public-rooms-heading{margin-bottom:9px;color:#d9f6ff;font:600 13px var(--display)}
+.public-rooms-heading button,.public-room-row button{border:1px solid rgba(36,218,255,.5);border-radius:8px;background:rgba(10,36,53,.65);color:#c8f5ff;cursor:pointer}
+.public-rooms-heading button{width:30px;height:30px;font-size:19px}
+.public-room-list{max-height:190px;overflow-y:auto;color:#a8b8ce;font-size:12px;scrollbar-color:#28627a transparent}
+.public-room-row{padding:9px 2px;border-top:1px solid rgba(110,206,255,.16)}
+.public-room-row>div{min-width:0}
+.public-room-row strong,.public-room-row small{display:block;overflow-wrap:anywhere}
+.public-room-row strong{color:#e3f7ff;font-size:13px}
+.public-room-row small{margin-top:3px;color:#9eb3cd;font-size:11px}
+.public-room-row button{padding:7px 10px;font:600 11px var(--mono);flex-shrink:0}
+.public-room-row button:disabled{opacity:.45;cursor:default}
+@media(max-width:520px){body:not(.in-game) .mode-tabs .mode{font-size:10px;letter-spacing:0}}
