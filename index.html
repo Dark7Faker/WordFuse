@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#11131b">
   <title>WordFuse</title>
-  <link rel="icon" type="image/png" href="assets/wordfuse-logo-transparent.png">
-  <link rel="stylesheet" href="style.css?v=ui-177">
+  <link rel="stylesheet" href="style.css?v=ui-178">
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -29,7 +28,7 @@
     </g>
   </svg>
   <main class="shell">
-    <header class="topbar"><a class="brand" id="brandHome" href="/" aria-label="Startseite"><img class="brand-mark" src="assets/wordfuse-logo-transparent.png" alt="WordFuse Logo"></a></header>
+    <div class="topbar" aria-hidden="true"></div>
     <section id="setup" class="setup-view">
       <div class="hero-copy"><div class="landing-orb" aria-hidden="true"><span>W</span><i></i></div><h1>Word<span>Fuse</span></h1></div>
       <div class="setup-card"><div class="setup-card-content"><div class="card-heading"><span class="card-icon">↗</span><div><h2>Neues Spiel</h2></div><div class="profile-controls"><button type="button" id="avatarPick" class="avatar-pick" aria-label="Profilbild hochladen" title="Profilbild hochladen"><span id="avatarPreview" class="avatar-preview">?</span><span class="avatar-pick-mark">＋</span></button><button type="button" id="removeAvatar" class="avatar-trash hidden" aria-label="Profilbild entfernen" title="Profilbild entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></div><div class="identity-row"><div class="name-column"><label for="playerName">DEIN NAME</label><input id="playerName" maxlength="20" autocomplete="nickname"></div></div><input id="avatarFile" class="hidden" type="file" accept="image/*"><p id="avatarError" class="avatar-error"></p><div class="mode-tabs"><button id="publicMode" class="mode active">Öffentliche Räume</button><button id="privateMode" class="mode">Private Räume</button></div><div id="roomField" class="room-field"><label for="roomCode">RAUMCODE</label><input id="roomCode" maxlength="4" autocomplete="off"></div><section id="publicRooms" class="public-rooms" aria-label="Öffentliche Räume"><div id="publicRoomList" class="public-room-list" aria-live="polite"></div></section><button id="enterButton" class="primary-button">Öffentlichen Raum erstellen</button><p class="form-error" id="setupError"></p></div></div>

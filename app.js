@@ -214,7 +214,7 @@ try {
 updateAvatarPreview();
 $("playerName").addEventListener("input", () => { updateAvatarPreview(); saveProfilePreferences(); });
 $("avatarPick").onclick = () => $("avatarFile").click();
-async function leaveGameFromLogo(event) {
+async function leaveGame(event) {
   if ($("game").classList.contains("hidden")) return;
   event.preventDefault();
   try { await request("leave", { code, playerId }); } catch { }
@@ -223,8 +223,7 @@ async function leaveGameFromLogo(event) {
   document.body.classList.remove("in-game");
   location.assign("/");
 }
-$("brandHome").onclick = leaveGameFromLogo;
-$("leaveRoundButton").onclick = leaveGameFromLogo;
+$("leaveRoundButton").onclick = leaveGame;
 $("startButtonBottom").onclick = async () => {
   try { await saveSyllableSettingsNow(); await request("start", { code, playerId }); await poll(); }
   catch (error) { if (error?.message) $("settingsSaveStatus").textContent = error.message; }
