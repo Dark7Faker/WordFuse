@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-let mode = "create", code = "", playerId = "", playerAvatar = "", roomState = null, previousChatCount = 0, previousChatKey = "", isMyTurn = false, typingSequence = 0, stateRevision = -1, polling = false;
+let mode = "public", code = "", playerId = "", playerAvatar = "", roomState = null, previousChatCount = 0, previousChatKey = "", isMyTurn = false, typingSequence = 0, stateRevision = -1, polling = false;
 let typingRequestInFlight = false, pendingTypingDraft = null;
 const PROFILE_PREFERENCES_KEY = "wordfuse-profile-preferences";
 const SOUND_VOLUME_KEY = "wordfuse-sound-volume";
@@ -128,15 +128,17 @@ function sendLatestTypingDraft() {
       if (pendingTypingDraft) sendLatestTypingDraft();
     });
 }
+function updatePrivateButton() {
+  if (mode === "private") $("enterButton").textContent = $("roomCode").value.trim() ? "Beitreten" : "Privaten Raum erstellen";
+}
 function setMode(next) {
   mode = next;
-  $("createMode").classList.toggle("active", mode === "create");
-  $("joinMode").classList.toggle("active", mode === "join");
   $("publicMode").classList.toggle("active", mode === "public");
-  $("roomField").classList.toggle("is-open", mode === "join");
+  $("privateMode").classList.toggle("active", mode === "private");
+  $("roomField").classList.toggle("is-open", mode === "private");
   $("publicRooms").classList.toggle("hidden", mode !== "public");
-  $("publicRoomNameField").classList.toggle("hidden", mode !== "public");
-  $("enterButton").textContent = mode === "public" ? "Öffentlichen Raum erstellen" : mode === "create" ? "Raum erstellen" : "Beitreten";
+  $("enterButton").textContent = mode === "public" ? "Öffentlichen Raum erstellen" : "Raum erstellen";
+  updatePrivateButton();
   $("setupError").textContent = "";
   if (mode === "public") refreshPublicRooms();
 }
@@ -160,20 +162,19 @@ async function refreshPublicRooms() {
       return;
     }
     for (const room of rooms) {
-      const row = document.createElement("div");
+      const row = document.createElement("button");
+      row.type = "button";
       row.className = "public-room-row";
-      const details = document.createElement("div");
+      row.disabled = room.members >= room.capacity;
+      row.setAttribute("aria-label", `${room.name || "Raum"}, ${room.members} von ${room.capacity} Spielern, ${row.disabled ? "voll" : room.phase === "playing" ? "zuschauen" : "beitreten"}`);
+      const details = document.createElement("span");
       const title = document.createElement("strong");
       title.textContent = room.name || `Raum ${room.code}`;
       const status = document.createElement("small");
-      status.textContent = `${room.code} · ${room.hostName} · ${room.members}/${room.capacity} · ${room.phase === "playing" ? "Läuft" : "Lobby"}`;
+      status.textContent = `${room.members}/${room.capacity} Spieler · ${room.phase === "playing" ? "Läuft" : "Lobby"}`;
       details.append(title, status);
-      const join = document.createElement("button");
-      join.type = "button";
-      join.textContent = room.members >= room.capacity ? "Voll" : room.phase === "playing" ? "Zuschauen" : "Beitreten";
-      join.disabled = room.members >= room.capacity;
-      join.addEventListener("click", () => enterRoom("join", room.code));
-      row.append(details, join);
+      row.addEventListener("click", () => enterRoom("join", room.code));
+      row.append(details);
       list.append(row);
     }
   } catch {
@@ -274,11 +275,9 @@ $("avatarFile").addEventListener("change", async (event) => {
     event.target.value = "";
   }
 });
-$("createMode").onclick = () => setMode("create");
-$("joinMode").onclick = () => setMode("join");
+$("privateMode").onclick = () => setMode("private");
 $("publicMode").onclick = () => setMode("public");
-$("refreshPublicRooms").onclick = refreshPublicRooms;
-$("roomCode").oninput = (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); };
+$("roomCode").oninput = (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); updatePrivateButton(); };
 let enteringRoom = false;
 async function enterRoom(action, targetCode = "", isPublic = false) {
   if (enteringRoom) return;
@@ -295,6 +294,7 @@ async function enterRoom(action, targetCode = "", isPublic = false) {
   $("enterButton").disabled = true;
   try {
     const result = action === "create" ? await request("create", { name, avatar: playerAvatar, isPublic, roomName: isPublic ? $("publicRoomName").value.trim() : "" }) : await request("join", { name, code: targetCode, avatar: playerAvatar });
+    if (isPublic && $("publicRoomDialog").open) $("publicRoomDialog").close();
     code = result.code; playerId = result.playerId;
     loadAlphabetProgress();
     sessionStorage.setItem("bomb-player", JSON.stringify({ code, playerId, name }));
@@ -302,12 +302,80 @@ async function enterRoom(action, targetCode = "", isPublic = false) {
     document.body.classList.add("in-game");
     poll();
   } catch (error) {
-    $("setupError").textContent = error.message;
+    if (isPublic && $("publicRoomDialog").open) $("publicRoomNameError").textContent = error.message;
+    else $("setupError").textContent = error.message;
     if (mode === "public") refreshPublicRooms();
   }
   finally { enteringRoom = false; $("enterButton").disabled = false; }
 }
-$("enterButton").onclick = () => mode === "join" ? enterRoom("join", $("roomCode").value) : enterRoom("create", "", mode === "public");
+const publicRoomDialog = $("publicRoomDialog");
+$("enterButton").onclick = () => {
+  if (mode === "public") {
+    $("publicRoomName").value = "";
+    $("publicRoomNameError").textContent = "";
+    publicRoomDialog.showModal();
+    $("publicRoomName").focus();
+  } else if (mode === "private" && $("roomCode").value.trim()) {
+    if ($("roomCode").value.length !== 4) {
+      $("setupError").textContent = "Bitte gib einen vierstelligen Raumcode ein.";
+      $("roomCode").focus();
+      return;
+    }
+    enterRoom("join", $("roomCode").value);
+  }
+  else enterRoom("create");
+};
+$("cancelPublicRoom").onclick = () => { if (!enteringRoom) publicRoomDialog.close(); };
+publicRoomDialog.addEventListener("cancel", (event) => { if (enteringRoom) event.preventDefault(); });
+$("publicRoomForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (enteringRoom) return;
+  $("publicRoomNameError").textContent = "";
+  if (!$("publicRoomName").value.trim()) {
+    $("publicRoomNameError").textContent = "Bitte gib einen Raumnamen ein.";
+    $("publicRoomName").focus();
+    return;
+  }
+  $("confirmPublicRoom").disabled = true;
+  $("cancelPublicRoom").disabled = true;
+  try { await enterRoom("create", "", true); }
+  finally { $("confirmPublicRoom").disabled = false; $("cancelPublicRoom").disabled = false; }
+});
+setMode("public");
+function animateSetupCardSize() {
+  const card = document.querySelector(".setup-card");
+  const content = card?.querySelector(".setup-card-content");
+  if (!content || !window.ResizeObserver) return;
+  let animation = null;
+  let previousHeight = card.getBoundingClientRect().height;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const observer = new ResizeObserver(() => {
+    if (!card.getClientRects().length) return;
+    const style = getComputedStyle(card);
+    const edges = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"]
+      .reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0);
+    const targetHeight = content.getBoundingClientRect().height + edges;
+    if (Math.abs(targetHeight - previousHeight) < 0.5) return;
+    const startHeight = animation ? card.getBoundingClientRect().height : previousHeight;
+    previousHeight = targetHeight;
+    if (animation) animation.cancel();
+    animation = null;
+    card.classList.remove("is-resizing");
+    if (reducedMotion.matches || Math.abs(targetHeight - startHeight) < 0.5) return;
+    card.classList.add("is-resizing");
+    const current = card.animate([{ height: `${startHeight}px` }, { height: `${targetHeight}px` }], {
+      duration: 380, easing: "cubic-bezier(.22,.75,.22,1)"
+    });
+    animation = current;
+    current.onfinish = () => {
+      if (animation !== current) return;
+      animation = null;
+      card.classList.remove("is-resizing");
+    };
+  });
+  observer.observe(content);
+}
+animateSetupCardSize();
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(code); const button = $("copyCode"); button.classList.add("copied"); button.title = "Raumcode kopiert"; setTimeout(() => { button.classList.remove("copied"); button.removeAttribute("title"); }, 1600); } catch { } };
 const settingsBackdrop = $("settingsBackdrop");
 let settingsCloseTimer = null;
